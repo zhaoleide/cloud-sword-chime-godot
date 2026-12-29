@@ -27,32 +27,61 @@ func _ready() -> void:
 func get_user_models_display_path() -> String:
 	return ProjectSettings.globalize_path(USER_MODELS_DIR)
 
+const SLOT_ALIASES: Dictionary = {
+	"npcs/smith_ouye": ["npcs/master_ouye"],
+	"npcs/master_ouye": ["npcs/smith_ouye"],
+	"npcs/keeper_qingwei": ["npcs/librarian_zangjing"],
+	"npcs/librarian_zangjing": ["npcs/keeper_qingwei"],
+}
+
+func _get_candidate_ids(slot_id: String) -> Array[String]:
+	var candidates: Array[String] = [slot_id]
+	if SLOT_ALIASES.has(slot_id):
+		for alt: Variant in (SLOT_ALIASES[slot_id] as Array):
+			var s: String = str(alt)
+			if not candidates.has(s):
+				candidates.append(s)
+	if slot_id.begins_with("enemies/"):
+		var tail: String = slot_id.substr(8)
+		if tail.begins_with("boss_"):
+			var stripped: String = "enemies/" + tail.substr(5)
+			if not candidates.has(stripped):
+				candidates.append(stripped)
+		else:
+			var prefixed: String = "enemies/boss_" + tail
+			if not candidates.has(prefixed):
+				candidates.append(prefixed)
+	return candidates
+
 func try_load_slot(slot_id: String, target_height: float = -1.0) -> Node3D:
 	var meta: Dictionary = SLOTS.get(slot_id, {})
 	var final_h: float = target_height if target_height > 0.0 else float(meta.get("height", 1.8))
+	var candidates: Array[String] = _get_candidate_ids(slot_id)
 
 	# 1. Runtime user override in user://custom_models/<slot>.(glb|gltf|vrm)
-	for ext: String in ["glb", "gltf", "vrm"]:
-		var user_path: String = "%s/%s.%s" % [USER_MODELS_DIR, slot_id, ext]
-		if FileAccess.file_exists(user_path):
-			var node: Node3D = _load_gltf_runtime(user_path)
-			if node != null:
-				_normalize_model(node, final_h)
-				_loaded_sources[slot_id] = "外部热替换: " + user_path
-				return node
+	for cid: String in candidates:
+		for ext: String in ["glb", "gltf", "vrm"]:
+			var user_path: String = "%s/%s.%s" % [USER_MODELS_DIR, cid, ext]
+			if FileAccess.file_exists(user_path):
+				var node: Node3D = _load_gltf_runtime(user_path)
+				if node != null:
+					_normalize_model(node, final_h)
+					_loaded_sources[slot_id] = "外部热替换: " + user_path
+					return node
 
 	# 2. Bundled project resource in res://assets/models/<slot>.(tscn|glb|gltf|vrm)
-	for ext: String in ["tscn", "glb", "gltf", "vrm"]:
-		var res_path: String = "res://assets/models/%s.%s" % [slot_id, ext]
-		if ResourceLoader.exists(res_path):
-			var packed: Resource = ResourceLoader.load(res_path)
-			if packed is PackedScene:
-				var inst: Node = (packed as PackedScene).instantiate()
-				if inst is Node3D:
-					var n3: Node3D = inst as Node3D
-					_normalize_model(n3, final_h)
-					_loaded_sources[slot_id] = "工程内置: " + res_path
-					return n3
+	for cid: String in candidates:
+		for ext: String in ["tscn", "glb", "gltf", "vrm"]:
+			var res_path: String = "res://assets/models/%s.%s" % [cid, ext]
+			if ResourceLoader.exists(res_path):
+				var packed: Resource = ResourceLoader.load(res_path)
+				if packed is PackedScene:
+					var inst: Node = (packed as PackedScene).instantiate()
+					if inst is Node3D:
+						var n3: Node3D = inst as Node3D
+						_normalize_model(n3, final_h)
+						_loaded_sources[slot_id] = "工程内置: " + res_path
+						return n3
 
 	_loaded_sources[slot_id] = "内置程序化三渲二模型"
 	return null
