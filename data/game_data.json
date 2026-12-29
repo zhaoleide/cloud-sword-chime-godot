@@ -1,0 +1,1302 @@
+{
+  "meta": {
+    "gameTitle": "云剑鸣 · Cloud Sword Chime",
+    "sourceVersion": "web-v7.2-seal",
+    "exportedAt": "2026-12-29T05:49:38.359Z"
+  },
+  "realms": [
+    {
+      "index": 0,
+      "name": "凡胎境",
+      "tag": "初心",
+      "color": "#606B6C",
+      "levelCap": 5,
+      "formTier": 0,
+      "formName": "素衣剑客",
+      "hpBonus": 0,
+      "atkBonus": 0,
+      "defBonus": 0,
+      "pillCost": 0,
+      "tribBoss": "heart_sword",
+      "tribBossName": "引气心魔",
+      "tribStage": "terrace",
+      "desc": "布衣铁剑初入道途，引灵气入体即可踏破凡胎。"
+    },
+    {
+      "index": 1,
+      "name": "炼气境",
+      "tag": "引气",
+      "color": "#2E7D5E",
+      "levelCap": 12,
+      "formTier": 0,
+      "formName": "素衣剑客",
+      "hpBonus": 65,
+      "atkBonus": 10,
+      "defBonus": 6,
+      "pillCost": 1,
+      "tribBoss": "heart_sword",
+      "tribBossName": "心魔剑影",
+      "tribStage": "terrace",
+      "desc": "吐纳天地清气，御使本命青锋初窥剑道门径。"
+    },
+    {
+      "index": 2,
+      "name": "筑基境",
+      "tag": "铸基",
+      "color": "#2B7A78",
+      "levelCap": 22,
+      "formTier": 1,
+      "formName": "青玉流风",
+      "hpBonus": 180,
+      "atkBonus": 26,
+      "defBonus": 15,
+      "pillCost": 2,
+      "tribBoss": "bamboo_spirit",
+      "tribBossName": "青竹剑灵",
+      "tribStage": "bamboo",
+      "desc": "道基铸成，青玉流风护体，正式跻身仙门修士。"
+    },
+    {
+      "index": 3,
+      "name": "金丹境",
+      "tag": "结丹",
+      "color": "#C59B27",
+      "levelCap": 34,
+      "formTier": 2,
+      "formName": "金丹法环",
+      "hpBonus": 380,
+      "atkBonus": 54,
+      "defBonus": 30,
+      "pillCost": 3,
+      "tribBoss": "sword_colossus",
+      "tribBossName": "万古剑魔",
+      "tribStage": "sword_tomb",
+      "desc": "紫府金丹璀璨生辉，脑后法环初现，寿元暴涨。"
+    },
+    {
+      "index": 4,
+      "name": "元婴境",
+      "tag": "凝婴",
+      "color": "#D97A2B",
+      "levelCap": 46,
+      "formTier": 2,
+      "formName": "金丹法环",
+      "hpBonus": 680,
+      "atkBonus": 96,
+      "defBonus": 52,
+      "pillCost": 4,
+      "tribBoss": "inner_demon",
+      "tribBossName": "执念心魔主",
+      "tribStage": "demon_abyss",
+      "desc": "碎丹成婴，神魂出窍，执念尽散方可横渡魔渊。"
+    },
+    {
+      "index": 5,
+      "name": "化神境",
+      "tag": "化神",
+      "color": "#A63D55",
+      "levelCap": 58,
+      "formTier": 3,
+      "formName": "元婴羽化",
+      "hpBonus": 1120,
+      "atkBonus": 155,
+      "defBonus": 82,
+      "pillCost": 5,
+      "tribBoss": "abyss_lord",
+      "tribBossName": "执念魔尊",
+      "tribStage": "demon_abyss",
+      "desc": "神识覆盖万里，羽化仙衣披身，初握天地法则。"
+    },
+    {
+      "index": 6,
+      "name": "炼虚合体",
+      "tag": "合道",
+      "color": "#3D7BA6",
+      "levelCap": 70,
+      "formTier": 3,
+      "formName": "元婴羽化",
+      "hpBonus": 1750,
+      "atkBonus": 235,
+      "defBonus": 120,
+      "pillCost": 6,
+      "tribBoss": "frost_serpent",
+      "tribBossName": "玄冥冰蛟",
+      "tribStage": "frost_abyss",
+      "desc": "炼虚归真，肉身与天地灵脉相融，万法不侵。"
+    },
+    {
+      "index": 7,
+      "name": "大乘真仙",
+      "tag": "真仙",
+      "color": "#2C9688",
+      "levelCap": 82,
+      "formTier": 4,
+      "formName": "化神谪仙",
+      "hpBonus": 2600,
+      "atkBonus": 345,
+      "defBonus": 170,
+      "pillCost": 8,
+      "tribBoss": "celestial_general",
+      "tribBossName": "凌霄金甲神将",
+      "tribStage": "rosy_palace",
+      "desc": "仙姿谪尘，金阙神光绕体，举手可召星河剑阵。"
+    },
+    {
+      "index": 8,
+      "name": "太虚神王",
+      "tag": "神王",
+      "color": "#8A56E2",
+      "levelCap": 94,
+      "formTier": 4,
+      "formName": "化神谪仙",
+      "hpBonus": 3800,
+      "atkBonus": 490,
+      "defBonus": 235,
+      "pillCost": 10,
+      "tribBoss": "thunder_deity",
+      "tribBossName": "九天雷罚神君",
+      "tribStage": "thunder_court",
+      "desc": "执掌九霄雷罚，名列太虚神榜，号令诸天仙神。"
+    },
+    {
+      "index": 9,
+      "name": "鸿蒙神尊",
+      "tag": "至尊",
+      "color": "#D9A82C",
+      "levelCap": 100,
+      "formTier": 4,
+      "formName": "化神谪仙",
+      "hpBonus": 5500,
+      "atkBonus": 700,
+      "defBonus": 320,
+      "pillCost": 12,
+      "tribBoss": "chaos_progenitor",
+      "tribBossName": "鸿蒙太古神尊",
+      "tribStage": "primordial_chaos",
+      "desc": "开天造化之巅，一念万界生灭，终成神界至尊。"
+    }
+  ],
+  "chapters": [
+    {
+      "chapterNum": 1,
+      "stageId": "terrace",
+      "title": "第一章 · 终南问剑",
+      "stageName": "终南古观",
+      "world": "mortal",
+      "recLevel": 1,
+      "killsToBoss": 45,
+      "storyIntro": "凡胎执铁剑初登终南古观，山门外浊鸦蔽日，唯有斩破太古浊龙，方得踏入修仙门庭。",
+      "bossName": "太古浊龙",
+      "bossLore": "盘踞古观龙脉百年的浊气之龙，吐息化墨蚀心。",
+      "accentColor": "#2B7A78",
+      "firstClearStones": 160,
+      "firstClearPills": 1
+    },
+    {
+      "chapterNum": 2,
+      "stageId": "bamboo",
+      "title": "第二章 · 竹海听风",
+      "stageName": "听雨竹海",
+      "world": "mortal",
+      "recLevel": 6,
+      "killsToBoss": 52,
+      "storyIntro": "入听雨竹海悟剑意，翠竹刀螂伏于溪畔。寻得风灵气旋，破青竹剑灵以铸道基。",
+      "bossName": "青竹剑灵",
+      "bossLore": "竹海千年灵韵所化剑仙残影，身法轻灵难测。",
+      "accentColor": "#2E7D5E",
+      "firstClearStones": 220,
+      "firstClearPills": 2
+    },
+    {
+      "chapterNum": 3,
+      "stageId": "sword_tomb",
+      "title": "第三章 · 残阳剑冢",
+      "stageName": "残阳剑冢",
+      "world": "mortal",
+      "recLevel": 13,
+      "killsToBoss": 60,
+      "storyIntro": "万古陨落剑修遗冢，断剑尸傀徘徊裂谷。唤醒古剑共鸣碑，降伏剑魔可得镇世重宝。",
+      "bossName": "万古剑魔",
+      "bossLore": "执念凝聚的万古剑魔，一剑斩落石裂天倾。",
+      "accentColor": "#A95B2B",
+      "firstClearStones": 300,
+      "firstClearPills": 2
+    },
+    {
+      "chapterNum": 4,
+      "stageId": "lava_hell",
+      "title": "第四章 · 熔狱寻火",
+      "stageName": "熔狱焚谷",
+      "world": "demon",
+      "recLevel": 22,
+      "killsToBoss": 65,
+      "storyIntro": "撕裂凡魔界障，步入黑曜熔脉。浴地火淬炼金丹，直面焚天魔龙的滔天赤焰。",
+      "bossName": "焚天魔龙",
+      "bossLore": "掌管魔渊地火的太古魔龙，鳞甲如赤金熔铁。",
+      "accentColor": "#D94E24",
+      "firstClearStones": 420,
+      "firstClearPills": 3
+    },
+    {
+      "chapterNum": 5,
+      "stageId": "blood_sea",
+      "title": "第五章 · 血海修罗",
+      "stageName": "幽冥血海",
+      "world": "demon",
+      "recLevel": 31,
+      "killsToBoss": 70,
+      "storyIntro": "横渡骨桥血海，嗜血狂潮扑面而来。借血煞魔泉以战养战，斩落修罗王。",
+      "bossName": "血海修罗王",
+      "bossLore": "统率血海亿万怨魂的霸主，双戟撕裂虚空。",
+      "accentColor": "#B8293A",
+      "firstClearStones": 560,
+      "firstClearPills": 3
+    },
+    {
+      "chapterNum": 6,
+      "stageId": "demon_abyss",
+      "title": "第六章 · 葬渊斩念",
+      "stageName": "万魔葬渊",
+      "world": "demon",
+      "recLevel": 40,
+      "killsToBoss": 75,
+      "storyIntro": "孤身踏入万魔葬渊，紫雷净化蚀心魔碑。破灭执念魔尊，方能飞升仙灵界。",
+      "bossName": "执念魔尊",
+      "bossLore": "魔渊最深处的执念化身，擅御紫渊心魔阵。",
+      "accentColor": "#8A56E2",
+      "firstClearStones": 720,
+      "firstClearPills": 4
+    },
+    {
+      "chapterNum": 7,
+      "stageId": "frost_abyss",
+      "title": "第七章 · 寒潭碎冰",
+      "stageName": "寒潭九霄",
+      "world": "immortal",
+      "recLevel": 50,
+      "killsToBoss": 80,
+      "storyIntro": "初临仙灵界寒玉镜湖，九霄冰风刺骨。静心引爆寒莲，降服玄冥冰蛟。",
+      "bossName": "玄冥冰蛟",
+      "bossLore": "蛰伏冰渊万年的玄冥神蛟，寒息可封神魂。",
+      "accentColor": "#3D7BA6",
+      "firstClearStones": 920,
+      "firstClearPills": 4
+    },
+    {
+      "chapterNum": 8,
+      "stageId": "jade_lotus",
+      "title": "第八章 · 瑶池问心",
+      "stageName": "瑶池莲境",
+      "world": "immortal",
+      "recLevel": 60,
+      "killsToBoss": 85,
+      "storyIntro": "九曲白玉荷桥碧波荡漾，青莲瑞台涤荡凡尘。切磋瑶台仙灵，承接十二品青莲。",
+      "bossName": "瑶台青莲仙灵",
+      "bossLore": "瑶池清气孕育的绝世仙灵，莲波绵延生生不息。",
+      "accentColor": "#2C9688",
+      "firstClearStones": 1180,
+      "firstClearPills": 5
+    },
+    {
+      "chapterNum": 9,
+      "stageId": "rosy_palace",
+      "title": "第九章 · 流霞叩关",
+      "stageName": "流霞仙阙",
+      "world": "immortal",
+      "recLevel": 70,
+      "killsToBoss": 90,
+      "storyIntro": "太虚天门近在咫尺，八角琼楼金甲守关。击溃凌霄神将，敲响叩开神界的东皇古钟。",
+      "bossName": "凌霄金甲神将",
+      "bossLore": "镇守仙神天门的金甲神将，戟光耀眼如大日。",
+      "accentColor": "#C88E38",
+      "firstClearStones": 1480,
+      "firstClearPills": 6
+    },
+    {
+      "chapterNum": 10,
+      "stageId": "star_altar",
+      "title": "第十章 · 星陨神道",
+      "stageName": "星陨天阙",
+      "world": "divine",
+      "recLevel": 80,
+      "killsToBoss": 95,
+      "storyIntro": "迈入太虚神界悬空星盘，二十八宿齐鸣。踏星河神道，力战太虚星辰龙神。",
+      "bossName": "太虚星辰龙神",
+      "bossLore": "吞吐周天星辰的古神巨龙，龙鳞闪烁银白星芒。",
+      "accentColor": "#D9B24C",
+      "firstClearStones": 1880,
+      "firstClearPills": 7
+    },
+    {
+      "chapterNum": 11,
+      "stageId": "thunder_court",
+      "title": "第十一章 · 紫金雷庭",
+      "stageName": "雷罚神庭",
+      "world": "divine",
+      "recLevel": 90,
+      "killsToBoss": 100,
+      "storyIntro": "天宪昭昭，九天雷池阻道。执剑横挑雷罚神君，夺取杀伐第一阵图诛仙剑阵。",
+      "bossName": "九天雷罚神君",
+      "bossLore": "执掌神界刑罚的紫金雷君，周身雷戟震动八荒。",
+      "accentColor": "#9D72F0",
+      "firstClearStones": 2350,
+      "firstClearPills": 8
+    },
+    {
+      "chapterNum": 12,
+      "stageId": "primordial_chaos",
+      "title": "第十二章 · 太初封神",
+      "stageName": "太初鸿蒙",
+      "world": "divine",
+      "recLevel": 96,
+      "killsToBoss": 108,
+      "storyIntro": "终抵混沌阴阳尽头，昔日布衣少年已临神界绝巅。斩破鸿蒙太古神尊，执掌鸿蒙造化塔！",
+      "bossName": "鸿蒙太古神尊",
+      "bossLore": "开天之前便已存在的太古神尊，一指崩碎星云。",
+      "accentColor": "#E0BA4F",
+      "firstClearStones": 3500,
+      "firstClearPills": 12
+    }
+  ],
+  "npcs": [
+    {
+      "id": "elder_xuanji",
+      "name": "玄机长老",
+      "title": "主线引路",
+      "x": -3.2,
+      "z": -13.5,
+      "color": "#2B7A78",
+      "robeTint": "#DCEEEB",
+      "greeting": [
+        "云深仙镇迎来新弟子，山门外浊气渐起，仙凡之路正待你以手中青锋踏开。",
+        "可先在镇中寻欧冶大师炼器、往清微守阁人处参悟神通，准备妥当后踏入北面山门传送阵出征。"
+      ]
+    },
+    {
+      "id": "smith_ouye",
+      "name": "欧冶大师",
+      "title": "神兵炼器",
+      "x": -17,
+      "z": -2,
+      "color": "#C86428",
+      "robeTint": "#F3D3B8",
+      "actionLabel": "打开炼器炉 · 装备强化",
+      "greeting": [
+        "好剑需百炼，槽位强化永久继承——换上新神兵亦不折损一丝火候！",
+        "行囊里若积攒了凡品或灵器，顺手丢入炉中化作灵石与玄铁吧。"
+      ]
+    },
+    {
+      "id": "keeper_qingwei",
+      "name": "清微守阁人",
+      "title": "藏经阁",
+      "x": 17,
+      "z": -2,
+      "color": "#3B7BA8",
+      "robeTint": "#D4E8F5",
+      "actionLabel": "进入藏经阁 · 参悟神通",
+      "greeting": [
+        "阁内藏四系主修、十二辅修与六门心法，若配对神通皆臻满重，便会自动演化合道绝学！",
+        "升级所得悟道点切莫吝啬，早日修成合道方能在魔渊与神界立稳脚跟。"
+      ]
+    },
+    {
+      "id": "alchemist_qinglian",
+      "name": "青莲丹仙",
+      "title": "丹道法宝",
+      "x": -14.5,
+      "z": 11.5,
+      "color": "#2C9688",
+      "robeTint": "#D3F0E6",
+      "actionLabel": "开启法宝阁 · 本命升星",
+      "greeting": [
+        "本命法宝不仅暗藏被动神效，局内按 E / Q 更可随时祭出震世威能。",
+        "若在秘境与主线拾得破境丹，也可于洞府界面服丹或登渡劫台破境飞升。"
+      ]
+    },
+    {
+      "id": "envoy_tianshu",
+      "name": "天枢接引使",
+      "title": "山门传送",
+      "x": 5.2,
+      "z": -23.5,
+      "color": "#D9A82C",
+      "robeTint": "#F7E9B8",
+      "actionLabel": "开启秘境星盘 · 刷宝练级",
+      "greeting": [
+        "北面这座太极传送阵直通四界十二章主线与五大试炼秘境（1–10 层）。",
+        "若战力尚欠火候，不妨先赴「万妖血池」极速练级，或入「古剑藏宝窟」寻几件光柱仙器！"
+      ]
+    }
+  ],
+  "quests": [
+    {
+      "id": "q01_mortal_oath",
+      "index": 1,
+      "title": "初入山门 · 试锋破厄",
+      "summary": "踏入终南古观，击碎沿途 3 处灵瓮并在地图内开启 1 口古宝箱。",
+      "recLevel": 1,
+      "targetStage": "terrace",
+      "introDialogue": [
+        "你既执铁剑登门，便算我云深仙镇弟子了。终南古观外已有浊气侵蚀，山道旁散落着前人遗留的炼丹瓮与古宝箱。",
+        "先去古观击碎 3 处灵瓮（挥剑或冲刺皆可）、寻得 1 口古宝箱，练熟身法与寻宝门道，再回镇向老夫复命！"
+      ],
+      "completeDialogue": [
+        "干得利落！灵瓮之中常藏回春丹与灵石，支路宝箱更是极易开出高品法器，切记多登高台寻宝。",
+        "此番赐你一批灵石与玄铁，下一步便直面终南龙脉里的太古浊龙吧！"
+      ],
+      "objectives": [
+        {
+          "id": "break_3",
+          "type": "break_props",
+          "label": "击碎灵瓮/古剑匣",
+          "target": 3
+        },
+        {
+          "id": "chest_1",
+          "type": "open_chests",
+          "label": "开启探索古宝箱",
+          "target": 1
+        }
+      ],
+      "rewards": {
+        "stones": 180,
+        "iron": 25,
+        "pills": 1,
+        "dao": 1,
+        "equipRarity": "treasure"
+      }
+    },
+    {
+      "id": "q02_terrace_dragon",
+      "index": 2,
+      "title": "终南除妖 · 斩破浊龙",
+      "summary": "通关主线第 1 章「终南古观」，讨伐太古浊龙并领取紫金吞天葫。",
+      "recLevel": 1,
+      "targetStage": "terrace",
+      "introDialogue": [
+        "古观深处的浊气根源正是盘踞龙脉百年的「太古浊龙」。你可顺着石道登上北面Boss祭坛敲钟引敌，亦可讨伐攒满进度将其唤出。",
+        "若在战局中感到吃力，随时按 P 暂停下调难度，或前往「万妖血池」秘境刷级再来！"
+      ],
+      "completeDialogue": [
+        "好一剑破长空！太古浊龙既伏，凡间界第二章「听雨竹海」已为你敞开。",
+        "带着这笔修为资源，去欧冶大师处淬炼一番装备吧。"
+      ],
+      "objectives": [
+        {
+          "id": "clear_terrace",
+          "type": "clear_stage",
+          "stageId": "terrace",
+          "label": "通关第 1 章 · 终南古观",
+          "target": 1
+        }
+      ],
+      "rewards": {
+        "stones": 240,
+        "iron": 36,
+        "pills": 1,
+        "dao": 1,
+        "essence": 2
+      }
+    },
+    {
+      "id": "q03_forge_and_realm",
+      "index": 3,
+      "title": "淬炼兵刃 · 引气破凡",
+      "summary": "在炼器炉强化任意装备槽位 1 次，并突破至「炼气境」。",
+      "recLevel": 5,
+      "targetStage": "terrace",
+      "introDialogue": [
+        "凡铁终难斩尽天下妖魔。去西侧寻欧冶大师强化一次装备槽位，再将修为升至 Lv.5 渡劫或服丹突破至「炼气境」。",
+        "破境不仅能大幅提升攻击道心与等级上限，还会令你的仙姿法相逐步蜕变！"
+      ],
+      "completeDialogue": [
+        "气息凝练，初脱凡胎！如今你已正式踏入修仙门庭，可前往竹海一探灵韵。"
+      ],
+      "objectives": [
+        {
+          "id": "enh_1",
+          "type": "enhance_any",
+          "label": "强化任意装备槽位",
+          "target": 1
+        },
+        {
+          "id": "realm_1",
+          "type": "reach_realm",
+          "realmIndex": 1,
+          "label": "境界突破至「炼气境」",
+          "target": 1
+        }
+      ],
+      "rewards": {
+        "stones": 280,
+        "iron": 40,
+        "pills": 2,
+        "dao": 2
+      }
+    },
+    {
+      "id": "q04_secret_blood_pool",
+      "index": 4,
+      "title": "秘境历练 · 万妖血池",
+      "summary": "前往试炼秘境「万妖血池」历练 1 次（随时可点击「满载归山」结算）。",
+      "recLevel": 6,
+      "targetStage": "terrace",
+      "introDialogue": [
+        "北面传送阵旁的天枢接引使开启了五大试炼秘境。「万妖血池」妖潮翻涌，最宜极速练级刷宝。",
+        "入秘境斩杀些许妖魔后，点击右上角「满载归山」即可全数带回战利品并完成此行试炼。"
+      ],
+      "completeDialogue": [
+        "秘境刷宝果然痛快！日后每遇瓶颈，皆可随心挑选对应秘境与层级。"
+      ],
+      "objectives": [
+        {
+          "id": "sr_1",
+          "type": "secret_realm_run",
+          "label": "完成 1 次试炼秘境历练",
+          "target": 1
+        }
+      ],
+      "rewards": {
+        "stones": 320,
+        "iron": 50,
+        "pills": 2,
+        "dao": 1,
+        "essence": 2,
+        "equipRarity": "epic"
+      }
+    },
+    {
+      "id": "q05_bamboo_spirit",
+      "index": 5,
+      "title": "竹海听风 · 问剑青竹",
+      "summary": "通关主线第 2 章「听雨竹海」，击败青竹剑灵。",
+      "recLevel": 6,
+      "targetStage": "bamboo",
+      "introDialogue": [
+        "听雨竹海溪水清幽，却盘踞着千年灵韵所化的青竹剑灵。林间曲径藏有宝箱与游走风涡，善用地形绕行接敌。"
+      ],
+      "completeDialogue": [
+        "剑风清朗，道基已稳！下一步便是前往凡间界最凶险的残阳剑冢。"
+      ],
+      "objectives": [
+        {
+          "id": "clear_bamboo",
+          "type": "clear_stage",
+          "stageId": "bamboo",
+          "label": "通关第 2 章 · 听雨竹海",
+          "target": 1
+        }
+      ],
+      "rewards": {
+        "stones": 360,
+        "iron": 60,
+        "pills": 2,
+        "dao": 1
+      }
+    },
+    {
+      "id": "q06_sword_tomb",
+      "index": 6,
+      "title": "剑冢砺锋 · 筑基破关",
+      "summary": "通关第 3 章「残阳剑冢」并突破至「筑基境」，解锁青玉流风法相。",
+      "recLevel": 13,
+      "targetStage": "sword_tomb",
+      "introDialogue": [
+        "残阳剑冢埋葬着万古剑修遗兵，镇守其中的万古剑魔霸道无比。斩破剑魔后，便可借机凝聚筑基道台，踏破凡间界障！"
+      ],
+      "completeDialogue": [
+        "道基铸成，青玉流风护体！魔渊界障已裂，接下来将面对真正惨烈的魔域征途。"
+      ],
+      "objectives": [
+        {
+          "id": "clear_tomb",
+          "type": "clear_stage",
+          "stageId": "sword_tomb",
+          "label": "通关第 3 章 · 残阳剑冢",
+          "target": 1
+        },
+        {
+          "id": "realm_2",
+          "type": "reach_realm",
+          "realmIndex": 2,
+          "label": "突破至「筑基境」",
+          "target": 1
+        }
+      ],
+      "rewards": {
+        "stones": 480,
+        "iron": 80,
+        "pills": 3,
+        "dao": 2,
+        "essence": 3,
+        "equipRarity": "epic"
+      }
+    },
+    {
+      "id": "q07_lava_hell",
+      "index": 7,
+      "title": "初入魔渊 · 熔狱寻火",
+      "summary": "通关第 4 章「熔狱焚谷」，在黑曜熔脉中开启 2 口古宝箱。",
+      "recLevel": 22,
+      "targetStage": "lava_hell",
+      "introDialogue": [
+        "魔渊第一重乃熔狱焚谷，地火灼烧妖潮亦能增幅你的剑势。记得探索东、西高台上的宝箱，多备些仙器再战焚天魔龙！"
+      ],
+      "completeDialogue": [
+        "浴火重生，胆气过人！血海与葬渊的妖魔亦已感知到你的剑鸣。"
+      ],
+      "objectives": [
+        {
+          "id": "clear_lava",
+          "type": "clear_stage",
+          "stageId": "lava_hell",
+          "label": "通关第 4 章 · 熔狱焚谷",
+          "target": 1
+        },
+        {
+          "id": "chest_2",
+          "type": "open_chests",
+          "label": "累计开启古宝箱",
+          "target": 2
+        }
+      ],
+      "rewards": {
+        "stones": 620,
+        "iron": 100,
+        "pills": 3,
+        "dao": 2,
+        "essence": 3
+      }
+    },
+    {
+      "id": "q08_blood_sea",
+      "index": 8,
+      "title": "血海修罗 · 金丹成道",
+      "summary": "通关第 5 章「幽冥血海」并晋升「金丹境」。",
+      "recLevel": 31,
+      "targetStage": "blood_sea",
+      "introDialogue": [
+        "幽冥血海白骨为桥，血浪奔涌。利用血煞魔泉的冷却缩减，在骨桥窄口阻击血海修罗王吧！"
+      ],
+      "completeDialogue": [
+        "紫府金丹照彻长夜，脑后法环初现，魔渊深处已再难束缚你。"
+      ],
+      "objectives": [
+        {
+          "id": "clear_blood",
+          "type": "clear_stage",
+          "stageId": "blood_sea",
+          "label": "通关第 5 章 · 幽冥血海",
+          "target": 1
+        },
+        {
+          "id": "realm_3",
+          "type": "reach_realm",
+          "realmIndex": 3,
+          "label": "突破至「金丹境」",
+          "target": 1
+        }
+      ],
+      "rewards": {
+        "stones": 820,
+        "iron": 130,
+        "pills": 4,
+        "dao": 2,
+        "equipRarity": "immortal"
+      }
+    },
+    {
+      "id": "q09_demon_abyss",
+      "index": 9,
+      "title": "葬渊斩念 · 飞升仙灵",
+      "summary": "通关第 6 章「万魔葬渊」，击败执念魔尊。",
+      "recLevel": 40,
+      "targetStage": "demon_abyss",
+      "introDialogue": [
+        "执念魔尊盘踞魔渊尽头，唯有净化蚀心魔碑、一剑斩断心魔执念，方得打通飞升仙灵界的通道。"
+      ],
+      "completeDialogue": [
+        "三界皆惊！你已踏破魔渊，前方是白玉碧波的仙灵界！"
+      ],
+      "objectives": [
+        {
+          "id": "clear_abyss",
+          "type": "clear_stage",
+          "stageId": "demon_abyss",
+          "label": "通关第 6 章 · 万魔葬渊",
+          "target": 1
+        }
+      ],
+      "rewards": {
+        "stones": 1050,
+        "iron": 170,
+        "pills": 4,
+        "dao": 2,
+        "essence": 4
+      }
+    },
+    {
+      "id": "q10_immortal_realms",
+      "index": 10,
+      "title": "仙灵问心 · 化神羽化",
+      "summary": "通关第 7–8 章（寒潭九霄 & 瑶池莲境），踏入「化神境」。",
+      "recLevel": 55,
+      "targetStage": "frost_abyss",
+      "introDialogue": [
+        "仙灵界清寒灵秀，寒潭玄冥冰蛟与瑶池青莲仙灵皆是检验剑心的绝佳对手。祝你早日化神羽化！"
+      ],
+      "completeDialogue": [
+        "仙姿羽化，神识覆盖万里！凌霄天门已近在咫尺。"
+      ],
+      "objectives": [
+        {
+          "id": "clear_frost",
+          "type": "clear_stage",
+          "stageId": "frost_abyss",
+          "label": "通关第 7 章 · 寒潭九霄",
+          "target": 1
+        },
+        {
+          "id": "clear_lotus",
+          "type": "clear_stage",
+          "stageId": "jade_lotus",
+          "label": "通关第 8 章 · 瑶池莲境",
+          "target": 1
+        },
+        {
+          "id": "realm_5",
+          "type": "reach_realm",
+          "realmIndex": 5,
+          "label": "突破至「化神境」",
+          "target": 1
+        }
+      ],
+      "rewards": {
+        "stones": 1600,
+        "iron": 240,
+        "pills": 6,
+        "dao": 3,
+        "essence": 5,
+        "equipRarity": "immortal"
+      }
+    },
+    {
+      "id": "q11_rosy_and_star",
+      "index": 11,
+      "title": "叩开天门 · 踏星问神",
+      "summary": "通关第 9 章「流霞仙阙」与第 10 章「星陨天阙」，击破凌霄天关。",
+      "recLevel": 72,
+      "targetStage": "rosy_palace",
+      "introDialogue": [
+        "流霞仙阙之上便是太虚神界。击溃金甲神将、夺取东皇古钟，再踏悬空星盘迎战星辰龙神！"
+      ],
+      "completeDialogue": [
+        "天门轰鸣，神榜留名！太虚神界绝巅只剩雷罚神庭与太初鸿蒙。"
+      ],
+      "objectives": [
+        {
+          "id": "clear_palace",
+          "type": "clear_stage",
+          "stageId": "rosy_palace",
+          "label": "通关第 9 章 · 流霞仙阙",
+          "target": 1
+        },
+        {
+          "id": "clear_star",
+          "type": "clear_stage",
+          "stageId": "star_altar",
+          "label": "通关第 10 章 · 星陨天阙",
+          "target": 1
+        }
+      ],
+      "rewards": {
+        "stones": 2400,
+        "iron": 360,
+        "pills": 8,
+        "dao": 3,
+        "essence": 6,
+        "equipRarity": "divine"
+      }
+    },
+    {
+      "id": "q12_primordial_god",
+      "index": 12,
+      "title": "太初封神 · 鸿蒙至尊",
+      "summary": "通关第 11 章「雷罚神庭」与终章第 12 章「太初鸿蒙」，登临鸿蒙神尊！",
+      "recLevel": 92,
+      "targetStage": "primordial_chaos",
+      "introDialogue": [
+        "昔日布衣凡胎少年，今已立于诸天之上。横挑雷罚神君，直入太初鸿蒙斩破太古神尊，成就千古封神传说！"
+      ],
+      "completeDialogue": [
+        "万界俯首，鸿蒙归心！你已圆满完成《云深剑鸣》全部封神主线，往后仍可征战神罚炼狱与无尽秘境！"
+      ],
+      "objectives": [
+        {
+          "id": "clear_thunder",
+          "type": "clear_stage",
+          "stageId": "thunder_court",
+          "label": "通关第 11 章 · 雷罚神庭",
+          "target": 1
+        },
+        {
+          "id": "clear_chaos",
+          "type": "clear_stage",
+          "stageId": "primordial_chaos",
+          "label": "通关第 12 章 · 太初鸿蒙",
+          "target": 1
+        }
+      ],
+      "rewards": {
+        "stones": 5000,
+        "iron": 800,
+        "pills": 12,
+        "dao": 5,
+        "essence": 10,
+        "equipRarity": "divine"
+      }
+    }
+  ],
+  "arts": {
+    "taibai_sword": {
+      "id": "taibai_sword",
+      "name": "太白飞剑",
+      "school": "sword",
+      "color": "#2B7A78",
+      "summary": "本命青锋高低错落御空盘旋，自动穿刺近身墨妖。"
+    },
+    "qiankun_disc": {
+      "id": "qiankun_disc",
+      "name": "乾坤阵盘",
+      "school": "array",
+      "color": "#C59B27",
+      "summary": "本命泥金阵盘周期荡开水墨八卦环，微聚牵引并切割妖潮，入定频次翻倍。"
+    },
+    "purple_seal": {
+      "id": "purple_seal",
+      "name": "紫霄雷印",
+      "school": "thunder",
+      "color": "#5B4B8A",
+      "summary": "本命古篆雷印自动锁定四方齐射紫电雷梭，命中高频叠雷印。"
+    },
+    "fire_furnace": {
+      "id": "fire_furnace",
+      "name": "离火丹炉",
+      "school": "fire",
+      "color": "#B83B2A",
+      "summary": "本命朱砂丹炉向密集妖潮抛投三昧流火丹，化作业火墨池持续焚妖。"
+    },
+    "shadow_split": {
+      "id": "shadow_split",
+      "name": "剑影分光",
+      "school": "sword",
+      "color": "#2B7A78",
+      "summary": "拔剑与周期析出流光剑弧，远距离切裂浊潮。"
+    },
+    "sword_rain": {
+      "id": "sword_rain",
+      "name": "万剑归流",
+      "school": "sword",
+      "color": "#2B7A78",
+      "summary": "引动天际青锋如雨坠落，精准贯杀密集妖群。"
+    },
+    "willow_wind": {
+      "id": "willow_wind",
+      "name": "回风拂柳剑",
+      "school": "sword",
+      "color": "#2B7A78",
+      "summary": "掷出往返双段切割的青墨剑轮，去回两段清扫前路。"
+    },
+    "bagua_seal": {
+      "id": "bagua_seal",
+      "name": "八卦镇妖印",
+      "school": "array",
+      "color": "#C59B27",
+      "summary": "在妖群密集处落定八卦阵柱，阵纹金线连携切割并迟滞敌势。"
+    },
+    "twin_orbit": {
+      "id": "twin_orbit",
+      "name": "两仪旋灵阵",
+      "school": "array",
+      "color": "#C59B27",
+      "summary": "周身悬浮两仪金纹灵环，持续消融贴身妖雾并护持入定。"
+    },
+    "qimen_bind": {
+      "id": "qimen_bind",
+      "name": "奇门缩地印",
+      "school": "array",
+      "color": "#C59B27",
+      "summary": "在妖潮中心结出泥金奇门漩涡，聚拢周围敌群后坍缩爆裂。"
+    },
+    "purple_palm_thunder": {
+      "id": "purple_palm_thunder",
+      "name": "紫霄掌心雷",
+      "school": "thunder",
+      "color": "#5B4B8A",
+      "summary": "引动黛紫雷弧在妖群间弹跳并叠加「雷印」，蓄满引爆。"
+    },
+    "heaven_needle": {
+      "id": "heaven_needle",
+      "name": "九天引雷针",
+      "school": "thunder",
+      "color": "#5B4B8A",
+      "summary": "定期劈落垂直落雷至强敌头顶，借天威击破重甲与魔影。"
+    },
+    "thunder_pond": {
+      "id": "thunder_pond",
+      "name": "雷池墨域",
+      "school": "thunder",
+      "color": "#5B4B8A",
+      "summary": "行云或停步处凝出紫电雷池，迟滞踏入墨妖并持续叠雷印。"
+    },
+    "cinnabar_talisman": {
+      "id": "cinnabar_talisman",
+      "name": "朱砂镇邪符",
+      "school": "fire",
+      "color": "#B83B2A",
+      "summary": "贴附墨妖朱砂符箓，延迟爆裂燃作业火并波及四周。"
+    },
+    "samadhi_ring": {
+      "id": "samadhi_ring",
+      "name": "三昧丹火环",
+      "school": "fire",
+      "color": "#B83B2A",
+      "summary": "定期向外荡开一圈克制沉稳的朱砂丹火涟漪，清扫近身浊气。"
+    },
+    "meteor_ember": {
+      "id": "meteor_ember",
+      "name": "流火飞星",
+      "school": "fire",
+      "color": "#B83B2A",
+      "summary": "天外火曜陨星斜坠砸落，爆散朱砂余烬并直接引爆贴符敌影。"
+    }
+  },
+  "treasures": {
+    "sword_box": {
+      "id": "sword_box",
+      "name": "青竹蜂云剑匣",
+      "tag": "初始本命",
+      "color": "#2B7A78",
+      "cd": 16,
+      "passiveDesc": "每星全伤 +4%、剑系伤害 +3%",
+      "activeDesc": "祭出 12 口青金灵剑贯落轰敌，并瞬回 35% 剑意。",
+      "sourceHint": "开局赠予",
+      "school": "sword",
+      "atkBonusPct": 0.04,
+      "hpBonusPct": 0,
+      "critBonus": 0.015,
+      "cdCutBonus": 0
+    },
+    "devour_gourd": {
+      "id": "devour_gourd",
+      "name": "紫金吞天葫",
+      "tag": "聚怪吸宝",
+      "color": "#C59B27",
+      "cd": 18,
+      "passiveDesc": "每星寻宝气运 +10%、道心 +4%",
+      "activeDesc": "强力牵引聚拢群妖并爆裂业火，化出灵丹且全图吸拾战利品。",
+      "sourceHint": "第1章·终南古观 首通",
+      "school": "fire",
+      "atkBonusPct": 0.03,
+      "hpBonusPct": 0.04,
+      "critBonus": 0,
+      "cdCutBonus": 0.01
+    },
+    "heaven_seal": {
+      "id": "heaven_seal",
+      "name": "玄黄番天印",
+      "tag": "震晕巨伤",
+      "color": "#D99B26",
+      "cd": 19,
+      "passiveDesc": "每星攻击 +5%、暴击伤害 +8%",
+      "activeDesc": "引动巨印震落大地，造成大范围重击并令妖群迟滞 3.5 秒。",
+      "sourceHint": "第3章·残阳剑冢 首通",
+      "school": "array",
+      "atkBonusPct": 0.05,
+      "hpBonusPct": 0.02,
+      "critBonus": 0.01,
+      "cdCutBonus": 0
+    },
+    "asura_banner": {
+      "id": "asura_banner",
+      "name": "血海修罗幡",
+      "tag": "狂战嗜血",
+      "color": "#B83B2A",
+      "cd": 20,
+      "passiveDesc": "每星攻击 +6%、击杀回春 +1",
+      "activeDesc": "展开 6 秒修罗血阵，期间全伤 +38% 并强化斩妖回血。",
+      "sourceHint": "第4章·熔狱焚谷 首通",
+      "school": "fire",
+      "atkBonusPct": 0.06,
+      "hpBonusPct": 0.01,
+      "critBonus": 0.02,
+      "cdCutBonus": 0
+    },
+    "thunder_drum": {
+      "id": "thunder_drum",
+      "name": "九霄神雷鼓",
+      "tag": "天雷群轰",
+      "color": "#7E57C2",
+      "cd": 17,
+      "passiveDesc": "每星冷却 -1.8%、暴击 +2%",
+      "activeDesc": "连轰 8 道分叉紫霄神雷，为四周敌群叠满雷印引爆。",
+      "sourceHint": "第6章·万魔葬渊 首通",
+      "school": "thunder",
+      "atkBonusPct": 0.04,
+      "hpBonusPct": 0,
+      "critBonus": 0.02,
+      "cdCutBonus": 0.018
+    },
+    "frost_mirror": {
+      "id": "frost_mirror",
+      "name": "玄冥寒玉镜",
+      "tag": "冰封清弹",
+      "color": "#3D7BA6",
+      "cd": 18,
+      "passiveDesc": "每星道心 +6%、防御 +5%",
+      "activeDesc": "冰封 15u 内妖潮 4 秒、粉碎全屏敌弹并获得 2.2 秒无敌。",
+      "sourceHint": "第7章·寒潭九霄 首通",
+      "school": "sword",
+      "atkBonusPct": 0.02,
+      "hpBonusPct": 0.06,
+      "critBonus": 0,
+      "cdCutBonus": 0.015
+    },
+    "jade_lotus_seat": {
+      "id": "jade_lotus_seat",
+      "name": "十二品青莲台",
+      "tag": "回春满意",
+      "color": "#2C9688",
+      "cd": 21,
+      "passiveDesc": "每星道心 +7%、常驻回春递增",
+      "activeDesc": "瞬回 45% 道心并蓄满剑意，三环青莲剑刃涤荡四方。",
+      "sourceHint": "第8章·瑶池莲境 首通",
+      "school": "sword",
+      "atkBonusPct": 0.03,
+      "hpBonusPct": 0.07,
+      "critBonus": 0.01,
+      "cdCutBonus": 0.012
+    },
+    "donghuang_bell": {
+      "id": "donghuang_bell",
+      "name": "太虚东皇钟",
+      "tag": "无敌金钟",
+      "color": "#E0B244",
+      "cd": 24,
+      "passiveDesc": "每星道心 +8%、全伤 +5%",
+      "activeDesc": "开启 3.2 秒金钟无敌，连续荡出三重镇世音波清扫群妖。",
+      "sourceHint": "第9章·流霞仙阙 首通",
+      "school": "array",
+      "atkBonusPct": 0.05,
+      "hpBonusPct": 0.08,
+      "critBonus": 0.01,
+      "cdCutBonus": 0.01
+    },
+    "zhuxian_scroll": {
+      "id": "zhuxian_scroll",
+      "name": "诛仙四剑阵图",
+      "tag": "杀伐绝阵",
+      "color": "#D93829",
+      "cd": 22,
+      "passiveDesc": "每星全伤 +8%、暴击 +2.5%",
+      "activeDesc": "四方降下绝仙巨剑，雷火交织轰灭阵内一切妖魔与首领。",
+      "sourceHint": "第11章·雷罚神庭 首通",
+      "school": "sword",
+      "atkBonusPct": 0.08,
+      "hpBonusPct": 0.02,
+      "critBonus": 0.025,
+      "cdCutBonus": 0.01
+    },
+    "hongmeng_pagoda": {
+      "id": "hongmeng_pagoda",
+      "name": "鸿蒙造化塔",
+      "tag": "至尊神器",
+      "color": "#F0C850",
+      "cd": 25,
+      "passiveDesc": "每星全伤 +10%、道心 +8%、寻宝 +12%",
+      "activeDesc": "剑雨、火陨、神雷三重齐发，刷新冲刺并获 6 秒全伤 +45%。",
+      "sourceHint": "第12章·太初鸿蒙 首通",
+      "school": "array",
+      "atkBonusPct": 0.1,
+      "hpBonusPct": 0.08,
+      "critBonus": 0.03,
+      "cdCutBonus": 0.02
+    }
+  },
+  "difficulties": {
+    "story": {
+      "id": "story",
+      "name": "凡尘·轻松",
+      "short": "轻松",
+      "color": "#3B8F6A",
+      "desc": "妖势柔缓，道心自愈丰沛，适合悠游体验封神剧情。",
+      "enemyHpMult": 0.65,
+      "enemyDmgMult": 0.55,
+      "enemySpdMult": 0.94,
+      "xpMult": 1,
+      "dropRateMult": 1,
+      "rarityBonus": 0,
+      "extraRegen": 2.5
+    },
+    "normal": {
+      "id": "normal",
+      "name": "问道·标准",
+      "short": "标准",
+      "color": "#2B7A78",
+      "desc": "张弛有度，推荐初入修仙界历练与秘境刷级。",
+      "enemyHpMult": 1,
+      "enemyDmgMult": 1,
+      "enemySpdMult": 1,
+      "xpMult": 1.15,
+      "dropRateMult": 1.15,
+      "rarityBonus": 0.08,
+      "extraRegen": 0.5
+    },
+    "hard": {
+      "id": "hard",
+      "name": "历劫·困难",
+      "short": "困难",
+      "color": "#C59B27",
+      "desc": "妖潮凶悍，灵气与装备爆率明显提升。",
+      "enemyHpMult": 1.45,
+      "enemyDmgMult": 1.3,
+      "enemySpdMult": 1.05,
+      "xpMult": 1.45,
+      "dropRateMult": 1.4,
+      "rarityBonus": 0.22,
+      "extraRegen": 0
+    },
+    "nightmare": {
+      "id": "nightmare",
+      "name": "修罗·极难",
+      "short": "修罗",
+      "color": "#B83B2A",
+      "desc": "九死一生，极易孕育仙器与高品功法玉简。",
+      "enemyHpMult": 2.1,
+      "enemyDmgMult": 1.65,
+      "enemySpdMult": 1.1,
+      "xpMult": 1.85,
+      "dropRateMult": 1.75,
+      "rarityBonus": 0.45,
+      "extraRegen": 0
+    },
+    "divine_hell": {
+      "id": "divine_hell",
+      "name": "神罚·炼狱",
+      "short": "神罚",
+      "color": "#7E3AF2",
+      "desc": "天道降罚，妖王威能滔天，鸿蒙神器最佳产地。",
+      "enemyHpMult": 3.2,
+      "enemyDmgMult": 2.15,
+      "enemySpdMult": 1.15,
+      "xpMult": 2.5,
+      "dropRateMult": 2.3,
+      "rarityBonus": 0.85,
+      "extraRegen": 0
+    }
+  },
+  "rarities": {
+    "common": {
+      "name": "凡品",
+      "color": "#8E9694",
+      "bg": "rgba(142,150,148,0.14)",
+      "mult": 1,
+      "affixCount": 1,
+      "pillarHeight": 2.8,
+      "salvageStones": 8,
+      "salvageIron": 2
+    },
+    "spirit": {
+      "name": "灵器",
+      "color": "#2E9668",
+      "bg": "rgba(46,150,104,0.15)",
+      "mult": 1.28,
+      "affixCount": 2,
+      "pillarHeight": 4.2,
+      "salvageStones": 18,
+      "salvageIron": 5
+    },
+    "treasure": {
+      "name": "宝器",
+      "color": "#3878C8",
+      "bg": "rgba(56,120,200,0.15)",
+      "mult": 1.62,
+      "affixCount": 2,
+      "pillarHeight": 5.8,
+      "salvageStones": 35,
+      "salvageIron": 10
+    },
+    "epic": {
+      "name": "真宝",
+      "color": "#8B5CF6",
+      "bg": "rgba(139,92,246,0.16)",
+      "mult": 2.08,
+      "affixCount": 3,
+      "pillarHeight": 7.4,
+      "salvageStones": 70,
+      "salvageIron": 20
+    },
+    "immortal": {
+      "name": "仙器",
+      "color": "#D99B26",
+      "bg": "rgba(217,155,38,0.18)",
+      "mult": 2.68,
+      "affixCount": 4,
+      "pillarHeight": 9.8,
+      "salvageStones": 145,
+      "salvageIron": 38
+    },
+    "divine": {
+      "name": "鸿蒙神器",
+      "color": "#D93829",
+      "bg": "rgba(217,56,41,0.18)",
+      "mult": 3.48,
+      "affixCount": 4,
+      "pillarHeight": 12.6,
+      "salvageStones": 280,
+      "salvageIron": 75
+    }
+  },
+  "cameraPresets": {
+    "scroll": {
+      "id": "scroll",
+      "label": "国画近景",
+      "short": "国画 27°",
+      "degLabel": "27°",
+      "offsetY": 15.8,
+      "offsetZ": 23.2,
+      "lookY": 1.3,
+      "lookZ": -5.2,
+      "bossY": 25,
+      "bossZ": 35.5,
+      "fov": 46
+    },
+    "diablo": {
+      "id": "diablo",
+      "label": "暗黑标准",
+      "short": "暗黑 42°",
+      "degLabel": "42°",
+      "offsetY": 23.5,
+      "offsetZ": 23,
+      "lookY": 1,
+      "lookZ": -2.4,
+      "bossY": 31.5,
+      "bossZ": 31,
+      "fov": 47
+    },
+    "tactical": {
+      "id": "tactical",
+      "label": "高空割草",
+      "short": "割草 55°",
+      "degLabel": "55°",
+      "offsetY": 32.5,
+      "offsetZ": 20.5,
+      "lookY": 0.7,
+      "lookZ": -1,
+      "bossY": 40,
+      "bossZ": 25.5,
+      "fov": 49
+    }
+  }
+}

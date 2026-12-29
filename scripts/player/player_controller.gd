@@ -1,0 +1,261 @@
+class_name PlayerController
+extends CharacterBody3D
+
+signal attack_triggered(combo_step: int, origin: Vector3, forward_dir: Vector3)
+signal skill_triggered(skill_idx: int, origin: Vector3, forward_dir: Vector3)
+signal flight_changed(is_flying: bool)
+
+const MOVE_SPEED: float = 9.2
+const FLIGHT_SPEED: float = 21.0
+const JUMP_VELOCITY: float = 8.4
+const GRAVITY: float = 22.0
+
+var orbit_camera: OrbitCamera = null
+var is_flying: bool = false
+var input_blocked: bool = false
+var combo_step: int = 0
+var _combo_reset_timer: float = 0.0
+var _attack_cd: float = 0.0
+var _dodge_cd: float = 0.0
+var _dodge_timer: float = 0.0
+var _dodge_dir: Vector3 = Vector3.ZERO
+var _jumps_left: int = 2
+var _walk_time: float = 0.0
+var _slash_anim: float = 0.0
+var _skill_cds: Array[float] = [0.0, 0.0, 0.0]
+
+var _visual_root: Node3D = null
+var _rig: Dictionary = {}
+var _is_custom_model: bool = false
+
+func _ready() -> void:
+	var col: CollisionShape3D = CollisionShape3D.new()
+	var cap: CapsuleShape3D = CapsuleShape3D.new()
+	cap.radius = 0.42
+	cap.height = 1.72
+	col.shape = cap
+	col.position = Vector3(0.0, 0.86, 0.0)
+	add_child(col)
+
+	_rebuild_visuals()
+	GameState.realm_ascended.connect(_on_realm_ascended)
+
+func _rebuild_visuals() -> void:
+	if _visual_root != null:
+		_visual_root.queue_free()
+	var r: Dictionary = GameState.get_current_realm()
+	var tier: int = int(r.get("formTier", 0))
+	var custom_hero: Node3D = AssetSlots.try_load_slot("player/hero", 1.78)
+	if custom_hero != null:
+		_visual_root = custom_hero
+		_is_custom_model = true
+		_rig = {}
+		add_child(_visual_root)
+	else:
+		_is_custom_model = false
+		_rig = NprRigFactory.build_humanoid_rig(
+			Color("#f2f4f0"),
+			Color("#27807c") if tier < 2 else Color("#d9a93c"),
+			Color("#1b2128"),
+			true,
+			tier
+		)
+		_visual_root = _rig["root"] as Node3D
+		add_child(_visual_root)
+		var fs: Node3D = _rig.get("fly_sword") as Node3D
+		if fs != null:
+			fs.visible = is_flying
+
+func _on_realm_ascended(_name: String, _idx: int) -> void:
+	_rebuild_visuals()
+
+func get_forward_dir() -> Vector3:
+	return -_visual_root.global_basis.z if _visual_root != null else Vector3(0.0, 0.0, -1.0)
+
+func get_skill_cooldown(idx: int) -> float:
+	if idx < 0 or idx >= _skill_cds.size():
+		return 0.0
+	return maxf(0.0, _skill_cds[idx])
+
+func set_sword_flight(enable: bool) -> void:
+	if is_flying == enable:
+		return
+	is_flying = enable
+	if is_flying and position.y < 1.8:
+		position.y = 2.6
+		velocity.y = 0.0
+	if not _is_custom_model:
+		var fs: Node3D = _rig.get("fly_sword") as Node3D
+		if fs != null:
+			fs.visible = is_flying
+	flight_changed.emit(is_flying)
+	GameState.notice_requested.emit("御剑乘风起" if is_flying else "收剑落云端")
+
+func toggle_sword_flight() -> bool:
+	set_sword_flight(not is_flying)
+	return is_flying
+
+func trigger_combo_attack() -> bool:
+	if _attack_cd > 0.0:
+		return false
+	_attack_cd = 0.28
+	_slash_anim = 0.24
+	combo_step = (combo_step + 1) % 3
+	_combo_reset_timer = 1.25
+	attack_triggered.emit(combo_step, global_position + Vector3(0.0, 1.1, 0.0), get_forward_dir())
+	if DisplayServer.get_name() != "headless":
+		XianxiaAudio.play_slash(combo_step)
+	return true
+
+func trigger_skill(skill_idx: int) -> bool:
+	if skill_idx < 1 or skill_idx > 3:
+		return false
+	var arr_i: int = skill_idx - 1
+	if _skill_cds[arr_i] > 0.0:
+		return false
+	var costs: Array[float] = [18.0, 24.0, 28.0]
+	var cds: Array[float] = [3.6, 5.2, 6.5]
+	if not GameState.spend_spirit(costs[arr_i]):
+		GameState.notice_requested.emit("灵力不足，片刻调息再战")
+		return false
+	_skill_cds[arr_i] = cds[arr_i]
+	_slash_anim = 0.34
+	skill_triggered.emit(skill_idx, global_position + Vector3(0.0, 1.1, 0.0), get_forward_dir())
+	return true
+
+func _physics_process(delta: float) -> void:
+	GameState.regen_spirit(delta)
+	_attack_cd = maxf(0.0, _attack_cd - delta)
+	_dodge_cd = maxf(0.0, _dodge_cd - delta)
+	_combo_reset_timer = maxf(0.0, _combo_reset_timer - delta)
+	_slash_anim = maxf(0.0, _slash_anim - delta)
+	if _combo_reset_timer <= 0.0:
+		combo_step = 0
+	for i: int in range(_skill_cds.size()):
+		_skill_cds[i] = maxf(0.0, _skill_cds[i] - delta)
+
+	var move_input: Vector2 = Vector2.ZERO
+	if not input_blocked:
+		move_input = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+		if Input.is_action_just_pressed("fly_toggle"):
+			toggle_sword_flight()
+		if Input.is_action_just_pressed("attack"):
+			trigger_combo_attack()
+		if Input.is_action_just_pressed("skill_1"):
+			trigger_skill(1)
+		if Input.is_action_just_pressed("skill_2"):
+			trigger_skill(2)
+		if Input.is_action_just_pressed("skill_3"):
+			trigger_skill(3)
+		if Input.is_action_just_pressed("dodge") and _dodge_cd <= 0.0:
+			_dodge_cd = 1.05
+			_dodge_timer = 0.19
+			_dodge_dir = _compute_world_move(move_input)
+			if _dodge_dir.length_squared() < 0.01:
+				_dodge_dir = get_forward_dir()
+
+	var world_dir: Vector3 = _compute_world_move(move_input)
+	var spd: float = FLIGHT_SPEED if is_flying else MOVE_SPEED
+
+	if _dodge_timer > 0.0:
+		_dodge_timer -= delta
+		velocity.x = _dodge_dir.x * spd * 2.25
+		velocity.z = _dodge_dir.z * spd * 2.25
+	else:
+		velocity.x = lerpf(velocity.x, world_dir.x * spd, 1.0 - exp(-12.0 * delta))
+		velocity.z = lerpf(velocity.z, world_dir.z * spd, 1.0 - exp(-12.0 * delta))
+
+	if is_flying:
+		var vy: float = 0.0
+		if not input_blocked:
+			if Input.is_action_pressed("jump"):
+				vy += 10.5
+			if Input.is_action_pressed("fly_down"):
+				vy -= 9.5
+		velocity.y = lerpf(velocity.y, vy, 1.0 - exp(-8.0 * delta))
+		if position.y < 1.25 and vy <= 0.0:
+			position.y = 1.25
+		if position.y > 42.0:
+			position.y = 42.0
+	else:
+		if is_on_floor():
+			_jumps_left = 2
+		else:
+			velocity.y -= GRAVITY * delta
+		if not input_blocked and Input.is_action_just_pressed("jump") and _jumps_left > 0:
+			velocity.y = JUMP_VELOCITY
+			_jumps_left -= 1
+
+	move_and_slide()
+
+	# Keep player inside scenic world bounds (allow flying over coastal bay & pier!)
+	var max_x: float = 92.0 if is_flying else 70.0
+	if position.x > 28.0 and not is_flying:
+		# On pier strip allow walking out cleanly
+		if position.z < -11.5 or position.z > 3.5:
+			position.x = minf(position.x, 28.5)
+	position.x = clampf(position.x, -86.0, max_x)
+	position.z = clampf(position.z, -66.0, 112.0)
+
+	# Smoothly orient visual facing toward movement
+	if world_dir.length_squared() > 0.02 and _visual_root != null:
+		var desired_yaw: float = atan2(-world_dir.x, -world_dir.z)
+		_visual_root.rotation.y = lerp_angle(_visual_root.rotation.y, desired_yaw, 1.0 - exp(-12.0 * delta))
+
+	_animate_rig(delta, Vector2(velocity.x, velocity.z).length())
+
+func _compute_world_move(inp: Vector2) -> Vector3:
+	if inp.length_squared() < 0.001:
+		return Vector3.ZERO
+	var cam_yaw: float = orbit_camera.get_yaw() if orbit_camera != null else 0.0
+	var basis_y: Basis = Basis(Vector3.UP, cam_yaw)
+	var fwd: Vector3 = basis_y * Vector3(0.0, 0.0, inp.y)
+	var right: Vector3 = basis_y * Vector3(inp.x, 0.0, 0.0)
+	var v: Vector3 = fwd + right
+	v.y = 0.0
+	return v.normalized()
+
+func _animate_rig(delta: float, horiz_speed: float) -> void:
+	if _is_custom_model or _rig.is_empty():
+		return
+	var body: Node3D = _rig.get("body") as Node3D
+	var l_arm: Node3D = _rig.get("left_arm") as Node3D
+	var r_arm: Node3D = _rig.get("right_arm") as Node3D
+	var l_leg: Node3D = _rig.get("left_leg") as Node3D
+	var r_leg: Node3D = _rig.get("right_leg") as Node3D
+	var aura: Node3D = _rig.get("aura_ring") as Node3D
+
+	if aura != null:
+		aura.rotation.z += delta * (0.9 if is_flying else 0.45)
+
+	if is_flying:
+		_walk_time += delta * 2.8
+		if body != null:
+			body.position.y = sin(_walk_time) * 0.06
+			body.rotation.x = deg_to_rad(minf(18.0, horiz_speed * 0.9))
+		if l_leg != null:
+			l_leg.rotation.x = deg_to_rad(14.0)
+		if r_leg != null:
+			r_leg.rotation.x = deg_to_rad(-10.0)
+	else:
+		var moving: bool = horiz_speed > 0.6
+		_walk_time += delta * (10.5 if moving else 2.2)
+		var swing: float = sin(_walk_time) * (0.55 if moving else 0.04)
+		if body != null:
+			body.position.y = absf(sin(_walk_time)) * (0.06 if moving else 0.015)
+			body.rotation.x = deg_to_rad(minf(10.0, horiz_speed * 0.7))
+		if l_leg != null:
+			l_leg.rotation.x = swing
+		if r_leg != null:
+			r_leg.rotation.x = -swing
+		if l_arm != null:
+			l_arm.rotation.x = -swing * 0.65
+
+	if r_arm != null:
+		if _slash_anim > 0.0:
+			var t: float = _slash_anim / 0.24
+			r_arm.rotation.x = deg_to_rad(-88.0 + t * 120.0)
+			r_arm.rotation.z = deg_to_rad(-35.0 * float(combo_step - 1))
+		else:
+			r_arm.rotation.x = lerpf(r_arm.rotation.x, deg_to_rad(12.0), 1.0 - exp(-10.0 * delta))
+			r_arm.rotation.z = lerpf(r_arm.rotation.z, 0.0, 1.0 - exp(-10.0 * delta))
