@@ -8,6 +8,11 @@ signal camera_clicked
 signal flight_clicked
 signal boss_summon_clicked
 signal breakthrough_clicked
+signal chapter_enter_requested(chapter_num: int)
+signal secret_realm_enter_requested(realm_id: String, tier: int)
+signal return_to_town_requested
+signal secret_realm_settle_requested
+signal treasure_clicked
 
 var _theme: Theme = null
 var _font: Font = null
@@ -24,7 +29,12 @@ var _quest_btn: Button = null
 var _quality_btn: Button = null
 var _cam_btn: Button = null
 var _flight_btn: Button = null
+var _chapters_btn: Button = null
 var _panel_btn: Button = null
+
+var _stage_bar: PanelContainer = null
+var _stage_lbl: Label = null
+var _stage_exit_btn: Button = null
 
 var _boss_box: PanelContainer = null
 var _boss_name_lbl: Label = null
@@ -34,17 +44,21 @@ var _notice_panel: PanelContainer = null
 var _notice_lbl: Label = null
 var _notice_timer: float = 0.0
 
+var _hint_panel: PanelContainer = null
+var _hint_lbl: Label = null
+
 var _dialogue_panel: PanelContainer = null
 var _dlg_name_lbl: Label = null
 var _dlg_body_lbl: Label = null
 var _dlg_action_btn: Button = null
 var _active_npc: Dictionary = {}
 
-var _main_panel: PanelContainer = null
-var _panel_info_lbl: RichTextLabel = null
-var _panel_slots_lbl: RichTextLabel = null
+var _main_panel: CampaignPanel = null
+var _victory_modal: VictoryModal = null
 
 var _skill_cd_lbls: Array[Label] = []
+var _treasure_name_lbl: Label = null
+var _treasure_cd_lbl: Label = null
 var _dmg_layer: Control = null
 var _dmg_popups: Array[Dictionary] = []
 
@@ -62,16 +76,16 @@ class _MiniRadar extends Control:
 	var player_pos: Vector2 = Vector2.ZERO
 	var landmarks: Array[Dictionary] = []
 	var enemies: Array[Dictionary] = []
+	var show_ocean_east: bool = true
 
 	func _draw() -> void:
 		var c: Vector2 = size * 0.5
 		var r: float = minf(size.x, size.y) * 0.46
-		# Full ink radar background (ZERO Fog of War!)
 		draw_circle(c, r, Color(0.08, 0.14, 0.16, 0.88))
 		draw_arc(c, r, 0.0, TAU, 48, Color(0.85, 0.70, 0.34, 0.90), 2.0)
 		draw_arc(c, r * 0.5, 0.0, TAU, 36, Color(0.45, 0.75, 0.72, 0.25), 1.0)
-		# East ocean zone hint
-		draw_rect(Rect2(c.x + r * 0.28, c.y - r * 0.65, r * 0.50, r * 1.3), Color(0.18, 0.56, 0.60, 0.32))
+		if show_ocean_east:
+			draw_rect(Rect2(c.x + r * 0.28, c.y - r * 0.65, r * 0.50, r * 1.3), Color(0.18, 0.56, 0.60, 0.32))
 		var scale_m: float = r / 92.0
 		for lm: Dictionary in landmarks:
 			var p: Vector2 = lm.get("pos", Vector2.ZERO) as Vector2
@@ -85,7 +99,6 @@ class _MiniRadar extends Control:
 			var mp2: Vector2 = c + (ep - player_pos) * scale_m
 			if mp2.distance_to(c) < r - 3.0:
 				draw_circle(mp2, 5.0 if is_b else 2.6, Color("#ff4936") if is_b else Color("#ff9860"))
-		# Hero arrow at center
 		draw_circle(c, 4.5, Color("#7efcf0"))
 
 func _ready() -> void:
@@ -107,13 +120,16 @@ func _ready() -> void:
 
 	_build_top_left(root)
 	_build_top_right(root)
-	_build_boss_and_notice(root)
+	_build_stage_boss_and_notice(root)
 	_build_bottom_skill_bar(root)
+	_build_interact_hint(root)
 	_build_dialogue_popup(root)
 	_build_main_panel(root)
+	_build_victory_modal(root)
 
 	GameState.stats_changed.connect(refresh_hud)
 	GameState.quest_updated.connect(refresh_hud)
+	GameState.treasure_changed.connect(func(_id: String) -> void: refresh_hud())
 	GameState.notice_requested.connect(show_notice)
 	refresh_hud()
 
@@ -124,8 +140,14 @@ func bind_refs(p: PlayerController, w: WorldBuilder, cs: CombatSystem, cam: Orbi
 	_cam_ref = cam
 	cs.damage_dealt.connect(spawn_damage_popup)
 	cs.boss_state_changed.connect(_on_boss_state_changed)
+	cs.chapter_progress_changed.connect(_on_chapter_progress_changed)
+	set_radar_landmarks(w.radar_landmarks, true)
+
+func set_radar_landmarks(lms: Array[Dictionary], show_ocean_east: bool = false) -> void:
 	if _radar_ctrl != null:
-		_radar_ctrl.landmarks = w.radar_landmarks
+		_radar_ctrl.landmarks = lms
+		_radar_ctrl.show_ocean_east = show_ocean_east
+		_radar_ctrl.queue_redraw()
 
 func _make_panel_style(bg: Color, border: Color, radius: int = 8) -> StyleBoxFlat:
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
@@ -142,7 +164,7 @@ func _make_panel_style(bg: Color, border: Color, radius: int = 8) -> StyleBoxFla
 func _build_top_left(root: Control) -> void:
 	var box: VBoxContainer = VBoxContainer.new()
 	box.position = Vector2(20, 18)
-	box.custom_minimum_size = Vector2(290, 0)
+	box.custom_minimum_size = Vector2(300, 0)
 	box.add_theme_constant_override("separation", 8)
 	root.add_child(box)
 
@@ -175,7 +197,7 @@ func _build_top_left(root: Control) -> void:
 	hp_row.add_child(_hp_txt)
 
 	_sp_bar = ProgressBar.new()
-	_sp_bar.custom_minimum_size = Vector2(240, 8)
+	_sp_bar.custom_minimum_size = Vector2(248, 8)
 	_sp_bar.show_percentage = false
 	var sp_fill: StyleBoxFlat = StyleBoxFlat.new()
 	sp_fill.bg_color = Color("#45d9ca")
@@ -184,7 +206,7 @@ func _build_top_left(root: Control) -> void:
 	v.add_child(_sp_bar)
 
 	_power_lbl = Label.new()
-	_power_lbl.add_theme_font_size_override("font_size", 13)
+	_power_lbl.add_theme_font_size_override("font_size", 12)
 	_power_lbl.add_theme_color_override("font_color", Color("#cde5e0"))
 	v.add_child(_power_lbl)
 
@@ -200,7 +222,8 @@ func _build_top_left(root: Control) -> void:
 	_quest_title_lbl.add_theme_color_override("font_color", Color("#1b3f3d"))
 	qv.add_child(_quest_title_lbl)
 	_quest_prog_lbl = Label.new()
-	_quest_prog_lbl.add_theme_font_size_override("font_size", 13)
+	_quest_prog_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_quest_prog_lbl.add_theme_font_size_override("font_size", 12)
 	_quest_prog_lbl.add_theme_color_override("font_color", Color("#3b352c"))
 	qv.add_child(_quest_prog_lbl)
 	_quest_btn = Button.new()
@@ -212,7 +235,7 @@ func _build_top_left(root: Control) -> void:
 func _build_top_right(root: Control) -> void:
 	var wrap: VBoxContainer = VBoxContainer.new()
 	wrap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	wrap.offset_left = -460
+	wrap.offset_left = -560
 	wrap.offset_top = 18
 	wrap.offset_right = -20
 	wrap.offset_bottom = 260
@@ -237,6 +260,10 @@ func _build_top_right(root: Control) -> void:
 	_flight_btn.pressed.connect(func() -> void: flight_clicked.emit())
 	row.add_child(_flight_btn)
 
+	_chapters_btn = _make_pill_btn("章节 (M)")
+	_chapters_btn.pressed.connect(func() -> void: open_panel_tab(0))
+	row.add_child(_chapters_btn)
+
 	_panel_btn = _make_pill_btn("道途 (Tab)")
 	_panel_btn.pressed.connect(func() -> void: toggle_main_panel())
 	row.add_child(_panel_btn)
@@ -257,13 +284,44 @@ func _make_pill_btn(label_txt: String) -> Button:
 	b.add_theme_stylebox_override("hover", _make_panel_style(Color(0.17, 0.34, 0.34, 0.96), Color(1.0, 0.86, 0.45, 0.95), 6))
 	return b
 
-func _build_boss_and_notice(root: Control) -> void:
+func _build_stage_boss_and_notice(root: Control) -> void:
+	# Top-center Stage Header Bar (chapters & secret realms)
+	_stage_bar = PanelContainer.new()
+	_stage_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_stage_bar.offset_left = 340
+	_stage_bar.offset_right = -570
+	_stage_bar.offset_top = 14
+	_stage_bar.offset_bottom = 52
+	_stage_bar.visible = false
+	_stage_bar.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.14, 0.16, 0.88), Color(0.36, 0.78, 0.74, 0.85), 7))
+	root.add_child(_stage_bar)
+
+	var sh: HBoxContainer = HBoxContainer.new()
+	sh.add_theme_constant_override("separation", 8)
+	_stage_bar.add_child(sh)
+	_stage_lbl = Label.new()
+	_stage_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stage_lbl.add_theme_font_size_override("font_size", 13)
+	_stage_lbl.add_theme_color_override("font_color", Color("#eafaf6"))
+	sh.add_child(_stage_lbl)
+	_stage_exit_btn = Button.new()
+	_stage_exit_btn.text = "返回仙镇"
+	_stage_exit_btn.add_theme_font_size_override("font_size", 12)
+	_stage_exit_btn.pressed.connect(func() -> void:
+		if GameState.current_mode == "secret_realm":
+			secret_realm_settle_requested.emit()
+		else:
+			return_to_town_requested.emit()
+	)
+	sh.add_child(_stage_exit_btn)
+
+	# Boss HP Bar
 	_boss_box = PanelContainer.new()
 	_boss_box.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_boss_box.offset_left = 480
-	_boss_box.offset_right = -480
-	_boss_box.offset_top = 18
-	_boss_box.offset_bottom = 86
+	_boss_box.offset_left = 440
+	_boss_box.offset_right = -440
+	_boss_box.offset_top = 60
+	_boss_box.offset_bottom = 124
 	_boss_box.visible = false
 	_boss_box.add_theme_stylebox_override("panel", _make_panel_style(Color(0.12, 0.09, 0.09, 0.90), Color(0.90, 0.65, 0.25, 0.90)))
 	root.add_child(_boss_box)
@@ -284,12 +342,13 @@ func _build_boss_and_notice(root: Control) -> void:
 	_boss_bar.add_theme_stylebox_override("fill", bf)
 	bv.add_child(_boss_bar)
 
+	# Notice Banner
 	_notice_panel = PanelContainer.new()
 	_notice_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_notice_panel.offset_left = 540
-	_notice_panel.offset_right = -540
-	_notice_panel.offset_top = 98
-	_notice_panel.offset_bottom = 140
+	_notice_panel.offset_left = 480
+	_notice_panel.offset_right = -480
+	_notice_panel.offset_top = 132
+	_notice_panel.offset_bottom = 172
 	_notice_panel.visible = false
 	_notice_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.96, 0.93, 0.85, 0.94), Color(0.18, 0.48, 0.46, 0.82), 5))
 	root.add_child(_notice_panel)
@@ -301,10 +360,10 @@ func _build_boss_and_notice(root: Control) -> void:
 func _build_bottom_skill_bar(root: Control) -> void:
 	var bar_wrap: HBoxContainer = HBoxContainer.new()
 	bar_wrap.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bar_wrap.offset_top = -98
-	bar_wrap.offset_bottom = -20
+	bar_wrap.offset_top = -96
+	bar_wrap.offset_bottom = -18
 	bar_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
-	bar_wrap.add_theme_constant_override("separation", 10)
+	bar_wrap.add_theme_constant_override("separation", 8)
 	root.add_child(bar_wrap)
 
 	var defs: Array[Array] = [
@@ -312,6 +371,7 @@ func _build_bottom_skill_bar(root: Control) -> void:
 		["1", "万剑归宗", Color("#64f2e2"), 0],
 		["2", "业火红莲", Color("#ff7048"), 1],
 		["3", "九天引雷", Color("#a988ff"), 2],
+		["4 / G", "青竹剑匣", Color("#f2c85c"), 99],
 		["C", "御剑飞行", Color("#58c6ff"), -2],
 		["B", "敲钟唤龙", Color("#ffba4a"), -3],
 		["R", "渡劫破境", Color("#ffe066"), -4],
@@ -319,7 +379,7 @@ func _build_bottom_skill_bar(root: Control) -> void:
 	_skill_cd_lbls.clear()
 	for d: Array in defs:
 		var slot: PanelContainer = PanelContainer.new()
-		slot.custom_minimum_size = Vector2(92, 66)
+		slot.custom_minimum_size = Vector2(90, 66)
 		slot.add_theme_stylebox_override("panel", _make_panel_style(Color(0.09, 0.14, 0.16, 0.90), d[2] as Color, 8))
 		var sv: VBoxContainer = VBoxContainer.new()
 		sv.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -333,7 +393,7 @@ func _build_bottom_skill_bar(root: Control) -> void:
 		var n_lbl: Label = Label.new()
 		n_lbl.text = str(d[1])
 		n_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		n_lbl.add_theme_font_size_override("font_size", 13)
+		n_lbl.add_theme_font_size_override("font_size", 12)
 		n_lbl.add_theme_color_override("font_color", Color("#f6efe2"))
 		sv.add_child(n_lbl)
 		var cd_lbl: Label = Label.new()
@@ -342,16 +402,45 @@ func _build_bottom_skill_bar(root: Control) -> void:
 		cd_lbl.add_theme_font_size_override("font_size", 11)
 		cd_lbl.add_theme_color_override("font_color", Color("#ffcf6e"))
 		sv.add_child(cd_lbl)
-		if int(d[3]) >= 0:
+		var tag_idx: int = int(d[3])
+		if tag_idx >= 0 and tag_idx < 3:
 			_skill_cd_lbls.append(cd_lbl)
+		elif tag_idx == 99:
+			_treasure_name_lbl = n_lbl
+			_treasure_cd_lbl = cd_lbl
 		bar_wrap.add_child(slot)
+
+func _build_interact_hint(root: Control) -> void:
+	_hint_panel = PanelContainer.new()
+	_hint_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_hint_panel.offset_left = 540
+	_hint_panel.offset_right = -540
+	_hint_panel.offset_top = -138
+	_hint_panel.offset_bottom = -102
+	_hint_panel.visible = false
+	_hint_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.11, 0.22, 0.22, 0.90), Color("#7efcf0"), 6))
+	root.add_child(_hint_panel)
+	_hint_lbl = Label.new()
+	_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint_lbl.add_theme_font_size_override("font_size", 13)
+	_hint_lbl.add_theme_color_override("font_color", Color("#eafffb"))
+	_hint_panel.add_child(_hint_lbl)
+
+func set_interact_hint(text: String) -> void:
+	if _hint_panel == null:
+		return
+	if text.is_empty():
+		_hint_panel.visible = false
+	else:
+		_hint_lbl.text = text
+		_hint_panel.visible = true
 
 func _build_dialogue_popup(root: Control) -> void:
 	_dialogue_panel = PanelContainer.new()
 	_dialogue_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	_dialogue_panel.offset_left = 360
 	_dialogue_panel.offset_right = -360
-	_dialogue_panel.offset_top = -280
+	_dialogue_panel.offset_top = -290
 	_dialogue_panel.offset_bottom = -112
 	_dialogue_panel.visible = false
 	_dialogue_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.96, 0.93, 0.86, 0.96), Color(0.76, 0.59, 0.22, 0.92), 10))
@@ -388,66 +477,49 @@ func _build_dialogue_popup(root: Control) -> void:
 	btns.add_child(close_b)
 
 func _build_main_panel(root: Control) -> void:
-	_main_panel = PanelContainer.new()
-	_main_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_main_panel.offset_left = -430
-	_main_panel.offset_right = 430
-	_main_panel.offset_top = -255
-	_main_panel.offset_bottom = 255
+	_main_panel = CampaignPanel.new()
 	_main_panel.visible = false
-	_main_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.96, 0.93, 0.87, 0.97), Color(0.72, 0.56, 0.22, 0.95), 12))
 	root.add_child(_main_panel)
+	_main_panel.setup(_font)
+	_main_panel.close_requested.connect(func() -> void:
+		if _main_panel.visible:
+			toggle_main_panel()
+	)
+	_main_panel.chapter_enter_requested.connect(func(ch_num: int) -> void:
+		if _main_panel.visible:
+			toggle_main_panel()
+		chapter_enter_requested.emit(ch_num)
+	)
+	_main_panel.secret_realm_enter_requested.connect(func(rid: String, tier: int) -> void:
+		if _main_panel.visible:
+			toggle_main_panel()
+		secret_realm_enter_requested.emit(rid, tier)
+	)
+	_main_panel.return_to_town_requested.connect(func() -> void:
+		if _main_panel.visible:
+			toggle_main_panel()
+		return_to_town_requested.emit()
+	)
+	_main_panel.breakthrough_requested.connect(func() -> void: breakthrough_clicked.emit())
+	_main_panel.boss_summon_requested.connect(func() -> void: boss_summon_clicked.emit())
 
-	var mv: VBoxContainer = VBoxContainer.new()
-	mv.add_theme_constant_override("separation", 10)
-	_main_panel.add_child(mv)
+func _build_victory_modal(root: Control) -> void:
+	_victory_modal = VictoryModal.new()
+	root.add_child(_victory_modal)
+	_victory_modal.setup()
+	_victory_modal.next_chapter_requested.connect(func(nc: int) -> void: chapter_enter_requested.emit(nc))
+	_victory_modal.retry_requested.connect(func() -> void: chapter_enter_requested.emit(GameState.active_chapter_num))
+	_victory_modal.return_town_requested.connect(func() -> void: return_to_town_requested.emit())
+	_victory_modal.closed.connect(func() -> void: panel_toggled.emit(is_modal_open()))
 
-	var hdr: HBoxContainer = HBoxContainer.new()
-	mv.add_child(hdr)
-	var title: Label = Label.new()
-	title.text = "云剑鸣 · 道途境界与 VRoid/GLB 热替换槽位"
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 20)
-	title.add_theme_color_override("font_color", Color("#19403e"))
-	hdr.add_child(title)
-	var cls: Button = Button.new()
-	cls.text = "× 关闭 (Tab)"
-	cls.pressed.connect(toggle_main_panel)
-	hdr.add_child(cls)
+func show_victory_modal(title: String, body_bbcode: String, next_chapter_num: int = 0, show_retry: bool = true) -> void:
+	if _victory_modal != null:
+		_victory_modal.show_victory(title, body_bbcode, next_chapter_num, show_retry)
+		panel_toggled.emit(true)
 
-	var cols: HBoxContainer = HBoxContainer.new()
-	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 16)
-	mv.add_child(cols)
-
-	_panel_info_lbl = RichTextLabel.new()
-	_panel_info_lbl.bbcode_enabled = true
-	_panel_info_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_panel_info_lbl.add_theme_color_override("default_color", Color("#25211a"))
-	cols.add_child(_panel_info_lbl)
-
-	_panel_slots_lbl = RichTextLabel.new()
-	_panel_slots_lbl.bbcode_enabled = true
-	_panel_slots_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_panel_slots_lbl.add_theme_color_override("default_color", Color("#25211a"))
-	cols.add_child(_panel_slots_lbl)
-
-	var foot: HBoxContainer = HBoxContainer.new()
-	foot.alignment = BoxContainer.ALIGNMENT_END
-	foot.add_theme_constant_override("separation", 10)
-	mv.add_child(foot)
-	var gear_btn: Button = Button.new()
-	gear_btn.text = "一键换装最强法器"
-	gear_btn.pressed.connect(func() -> void: GameState.equip_best_gear(); _refresh_panel_text())
-	foot.add_child(gear_btn)
-	var bt_btn: Button = Button.new()
-	bt_btn.text = "渡劫破境 (R)"
-	bt_btn.pressed.connect(func() -> void: breakthrough_clicked.emit(); _refresh_panel_text())
-	foot.add_child(bt_btn)
-	var boss_btn: Button = Button.new()
-	boss_btn.text = "敲钟讨伐太古青龙影 (B)"
-	boss_btn.pressed.connect(func() -> void: toggle_main_panel(); boss_summon_clicked.emit())
-	foot.add_child(boss_btn)
+func close_victory_modal() -> void:
+	if _victory_modal != null and _victory_modal.visible:
+		_victory_modal.close_modal()
 
 func open_npc_dialogue(npc: Dictionary) -> void:
 	_active_npc = npc
@@ -458,7 +530,7 @@ func open_npc_dialogue(npc: Dictionary) -> void:
 	if typeof(greet_arr) == TYPE_ARRAY and not (greet_arr as Array).is_empty():
 		body_txt = "\n".join(greet_arr as Array)
 	_dlg_body_lbl.text = body_txt
-	_dlg_action_btn.text = str(npc.get("actionLabel", "领受指点"))
+	_dlg_action_btn.text = str(npc.get("actionLabel", "领受指点 · 查看章节"))
 	_dialogue_panel.visible = true
 	dialogue_toggled.emit(true)
 
@@ -470,52 +542,39 @@ func close_dialogue() -> void:
 
 func _on_dialogue_action() -> void:
 	var n_id: String = str(_active_npc.get("id", ""))
-	if n_id == "master_ouye":
-		GameState.equip_best_gear()
-	elif n_id == "alchemist_qinglian":
-		GameState.heal_full()
-		GameState.pills += 1
-		GameState.notice_requested.emit("青莲丹仙赐回春灵丹 · 破境丹 +1")
-	elif n_id == "envoy_tianshu":
-		boss_summon_clicked.emit()
-	else:
-		if not GameState.claim_quest_reward():
-			GameState.notice_requested.emit("已领受长老指点，可前往南侧终南试炼场斩妖试锋！")
 	close_dialogue()
+	match n_id:
+		"smith_ouye", "master_ouye":
+			open_panel_tab(2)
+		"keeper_qingwei", "librarian_zangjing":
+			open_panel_tab(3)
+		"alchemist_qinglian":
+			GameState.heal_full()
+			GameState.pills += 1
+			GameState.notice_requested.emit("青莲丹仙赐回春灵丹 · 破境丹 +1")
+			open_panel_tab(4)
+		"envoy_tianshu":
+			open_panel_tab(1)
+		_:
+			if not GameState.claim_quest_reward():
+				open_panel_tab(0)
 
 func toggle_main_panel() -> void:
 	_main_panel.visible = not _main_panel.visible
 	if _main_panel.visible:
-		_refresh_panel_text()
+		_main_panel.refresh()
 	panel_toggled.emit(_main_panel.visible)
 
+func open_panel_tab(tab_idx: int) -> void:
+	if _dialogue_panel.visible:
+		close_dialogue()
+	_main_panel.visible = true
+	_main_panel.open_tab(tab_idx)
+	panel_toggled.emit(true)
+
 func is_modal_open() -> bool:
-	return _main_panel.visible or _dialogue_panel.visible
-
-func _refresh_panel_text() -> void:
-	var r: Dictionary = GameState.get_current_realm()
-	var nxt: Dictionary = GameState.get_next_realm()
-	var info: String = "[b]当前境界：[/b]%s（%s）\n" % [str(r.get("name", "")), str(r.get("formName", ""))]
-	info += "[b]等级 / 战力：[/b]Lv.%d  /  %d\n" % [GameState.level, GameState.get_combat_power()]
-	info += "[b]灵石 / 破境丹：[/b]%d  /  %d 枚\n" % [GameState.spirit_stones, GameState.pills]
-	info += "[b]攻击 / 防御 / 暴击：[/b]%d / %d / %d%%\n" % [GameState.attack_power, GameState.defense, int(GameState.crit_rate * 100.0)]
-	if not nxt.is_empty():
-		info += "[b]下一境界：[/b]%s（需 1 枚破境丹或 %d 灵石）\n\n" % [str(nxt.get("name", "")), GameState.get_breakthrough_cost()]
-	info += "[b]已穿戴法器：[/b]\n"
-	for slot_k: Variant in GameState.equipped.keys():
-		var it: Dictionary = GameState.equipped[slot_k] as Dictionary
-		info += " • %s（攻+%d 血+%d 防+%d）\n" % [str(it.get("name", "")), int(it.get("atk", 0)), int(it.get("hp", 0)), int(it.get("def", 0))]
-	info += "\n[b]十二章主线章节：[/b]\n"
-	for ch: Dictionary in GameState.chapters.slice(0, 6):
-		info += " %s（推荐 Lv.%d）\n" % [str(ch.get("title", "")), int(ch.get("recLevel", 1))]
-	_panel_info_lbl.text = info
-
-	var stxt: String = "[b]VRoid / Blender .glb 热替换槽位：[/b]\n"
-	stxt += "[color=#1b5955]放入即自动生效（无需重打包）：[/color]\n"
-	stxt += "%s\n\n" % AssetSlots.get_user_models_display_path()
-	for entry: Dictionary in AssetSlots.get_slot_status_report().slice(0, 9):
-		stxt += " • [b]%s[/b]：%s\n" % [str(entry.get("id", "")), str(entry.get("status", ""))]
-	_panel_slots_lbl.text = stxt
+	var v_open: bool = _victory_modal != null and _victory_modal.visible
+	return _main_panel.visible or _dialogue_panel.visible or v_open
 
 func show_notice(text: String) -> void:
 	_notice_lbl.text = text
@@ -528,6 +587,29 @@ func _on_boss_state_changed(active: bool, b_name: String, cur_hp: int, m_hp: int
 		_boss_name_lbl.text = "首领 · %s" % b_name
 		_boss_bar.max_value = maxi(1, m_hp)
 		_boss_bar.value = cur_hp
+
+func _on_chapter_progress_changed(cur_kills: int, required: int, boss_active: bool) -> void:
+	_refresh_stage_banner(cur_kills, required, boss_active)
+
+func _refresh_stage_banner(cur_kills: int = 0, required: int = 0, boss_active: bool = false) -> void:
+	if _stage_bar == null:
+		return
+	if GameState.current_mode == "town":
+		_stage_bar.visible = false
+		return
+	_stage_bar.visible = true
+	if GameState.current_mode == "secret_realm":
+		var sr: Dictionary = ChapterData.get_secret_realm(GameState.active_secret_realm_id)
+		_stage_lbl.text = "【秘境】%s · 第 %d 层 · 斩妖 %d" % [str(sr.get("name", "")), GameState.active_secret_tier, cur_kills]
+		_stage_exit_btn.text = "满载归山"
+	else:
+		var ch: Dictionary = GameState.get_chapter(GameState.active_chapter_num)
+		var cfg: Dictionary = ChapterData.get_stage_config(GameState.active_stage_id)
+		var wm: Dictionary = ChapterData.get_world_meta(str(cfg.get("world", "mortal")))
+		var req_v: int = required if required > 0 else int(cfg.get("kills_for_boss_3d", 10))
+		var prog_str: String = "首领战进行中！" if boss_active else ("妖潮进度 %d/%d（满额唤首领或敲钟）" % [cur_kills, req_v])
+		_stage_lbl.text = "【%s】%s · %s · %s" % [str(wm.get("name", "")), str(ch.get("title", "")), str(cfg.get("mechanic_name", "")), prog_str]
+		_stage_exit_btn.text = "返回仙镇"
 
 func spawn_damage_popup(world_pos: Vector3, amount: int, is_crit: bool) -> void:
 	var lbl: Label = Label.new()
@@ -548,7 +630,7 @@ func refresh_hud() -> void:
 	_hp_txt.text = " %d/%d" % [GameState.hp, GameState.max_hp]
 	_sp_bar.max_value = maxf(1.0, GameState.max_spirit)
 	_sp_bar.value = GameState.spirit
-	_power_lbl.text = "战力 %d · 灵石 %d · 破境丹 %d" % [GameState.get_combat_power(), GameState.spirit_stones, GameState.pills]
+	_power_lbl.text = "战力 %d · 灵石 %d · 玄铁 %d · 丹 %d" % [GameState.get_combat_power(), GameState.spirit_stones, GameState.iron, GameState.pills]
 
 	var qs: Dictionary = GameState.get_active_quest_summary()
 	_quest_title_lbl.text = "主线 %d/%d · %s" % [int(qs.get("index", 1)), int(qs.get("total", 12)), str(qs.get("title", ""))]
@@ -560,6 +642,18 @@ func refresh_hud() -> void:
 	_quality_btn.text = "画质 · %s · %d FPS" % [GameState.get_quality_label(), _fps_val]
 	if _player_ref != null:
 		_flight_btn.text = "御剑中 (C)" if _player_ref.is_flying else "御剑 (C)"
+	if _treasure_name_lbl != null:
+		var eq_t: Dictionary = GameState.get_equipped_treasure()
+		var t_nm: String = str(eq_t.get("name", "青竹剑匣"))
+		if t_nm.length() > 4:
+			t_nm = t_nm.substr(0, 4)
+		_treasure_name_lbl.text = t_nm
+	if _combat_ref != null:
+		_refresh_stage_banner(
+			_combat_ref.secret_kills if GameState.current_mode == "secret_realm" else _combat_ref.chapter_kills,
+			_combat_ref.kills_required_for_boss,
+			_combat_ref.active_boss != null
+		)
 
 func _process(delta: float) -> void:
 	_fps_accum += delta
@@ -579,13 +673,15 @@ func _process(delta: float) -> void:
 		for i: int in range(_skill_cd_lbls.size()):
 			var cd: float = _player_ref.get_skill_cooldown(i)
 			_skill_cd_lbls[i].text = ("%.1fs" % cd) if cd > 0.05 else ""
+		if _treasure_cd_lbl != null:
+			var tcd: float = _player_ref.get_treasure_cooldown()
+			_treasure_cd_lbl.text = ("%.1fs" % tcd) if tcd > 0.05 else ""
 		if _radar_ctrl != null:
 			_radar_ctrl.player_pos = Vector2(_player_ref.global_position.x, _player_ref.global_position.z)
 			if _combat_ref != null:
 				_radar_ctrl.enemies = _combat_ref.get_radar_enemies()
 			_radar_ctrl.queue_redraw()
 
-	# Project 3D damage popups
 	var cam: Camera3D = _cam_ref.get_camera() if _cam_ref != null else null
 	for i: int in range(_dmg_popups.size() - 1, -1, -1):
 		var pop: Dictionary = _dmg_popups[i]

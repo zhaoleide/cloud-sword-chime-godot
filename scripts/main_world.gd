@@ -1,61 +1,100 @@
 extends Node3D
 
 var world_builder: WorldBuilder = null
+var active_stage_builder: ChapterStageBuilder = null
 var player: PlayerController = null
 var orbit_camera: OrbitCamera = null
 var combat_system: CombatSystem = null
 var hud: GameHUD = null
 var sun_light: DirectionalLight3D = null
+var world_env: WorldEnvironment = null
+var env_res: Environment = null
+var sky_mat: ProceduralSkyMaterial = null
 
 var _capture_dir: String = ""
 var _capture_active: bool = false
+var _capture_chapters_dir: String = ""
+var _capture_chapters_active: bool = false
 
 func _ready() -> void:
 	_setup_environment()
 	_setup_world()
 	_parse_capture_args()
+	if not _capture_active and not _capture_chapters_active and DisplayServer.get_name() != "headless":
+		GameState.load_game()
 	if _capture_active:
 		_run_capture_sequence()
+	elif _capture_chapters_active:
+		_run_capture_chapters_sequence()
+
+func _exit_tree() -> void:
+	if world_builder != null and not world_builder.is_inside_tree():
+		world_builder.queue_free()
 
 func _setup_environment() -> void:
-	var env: Environment = Environment.new()
+	env_res = Environment.new()
 	var sky: Sky = Sky.new()
-	var sky_mat: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
-	# Bright turquoise-jade & warm golden Xianxia morning sky (Genshin Liyue mood)
-	sky_mat.sky_top_color = Color("#2e7391")
-	sky_mat.sky_horizon_color = Color("#b8dad6")
-	sky_mat.ground_bottom_color = Color("#345d63")
-	sky_mat.ground_horizon_color = Color("#b3d4ce")
-	sky_mat.sun_angle_max = 26.0
+	sky_mat = ProceduralSkyMaterial.new()
 	sky.sky_material = sky_mat
-	env.sky = sky
-	env.background_mode = Environment.BG_SKY
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#4d6272")
-	env.ambient_light_energy = 0.28
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.86
-	env.glow_enabled = true
-	env.glow_intensity = 0.16
-	env.glow_bloom = 0.02
-	env.glow_hdr_threshold = 1.65
-	env.fog_enabled = true
-	env.fog_light_color = Color("#7ea6ad")
-	env.fog_density = 0.0022
-	env.fog_sky_affect = 0.20
+	env_res.sky = sky
+	env_res.background_mode = Environment.BG_SKY
+	env_res.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env_res.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env_res.glow_enabled = true
+	env_res.glow_intensity = 0.16
+	env_res.glow_bloom = 0.02
+	env_res.glow_hdr_threshold = 1.65
+	env_res.fog_enabled = true
+	env_res.fog_sky_affect = 0.20
 
-	var we: WorldEnvironment = WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
+	world_env = WorldEnvironment.new()
+	world_env.environment = env_res
+	add_child(world_env)
 
 	sun_light = DirectionalLight3D.new()
-	sun_light.light_color = Color("#ffebd0")
-	sun_light.light_energy = 0.96
 	sun_light.shadow_enabled = true
 	sun_light.shadow_opacity = 0.52
 	sun_light.directional_shadow_max_distance = 140.0
 	sun_light.rotation_degrees = Vector3(-38.0, -34.0, 0.0)
 	add_child(sun_light)
+
+	_apply_town_environment()
+
+func _apply_town_environment() -> void:
+	if sky_mat != null:
+		sky_mat.sky_top_color = Color("#2e7391")
+		sky_mat.sky_horizon_color = Color("#b8dad6")
+		sky_mat.ground_bottom_color = Color("#345d63")
+		sky_mat.ground_horizon_color = Color("#b3d4ce")
+		sky_mat.sun_angle_max = 26.0
+	if env_res != null:
+		env_res.ambient_light_color = Color("#4d6272")
+		env_res.ambient_light_energy = 0.28
+		env_res.tonemap_exposure = 0.86
+		env_res.fog_light_color = Color("#7ea6ad")
+		env_res.fog_density = 0.0022
+	if sun_light != null:
+		sun_light.light_color = Color("#ffebd0")
+		sun_light.light_energy = 0.96
+
+func _apply_stage_environment(cfg: Dictionary) -> void:
+	var sky_col: Color = Color(str(cfg.get("tint_sky", "#2e7391")))
+	var hor_col: Color = Color(str(cfg.get("tint_horizon", "#b8dad6")))
+	var fog_col: Color = Color(str(cfg.get("tint_fog", "#7ea6ad")))
+	if sky_mat != null:
+		sky_mat.sky_top_color = sky_col
+		sky_mat.sky_horizon_color = hor_col
+		sky_mat.ground_bottom_color = sky_col.darkened(0.25)
+		sky_mat.ground_horizon_color = hor_col
+	if env_res != null:
+		env_res.ambient_light_color = Color(str(cfg.get("ambient_color", "#5a7080")))
+		env_res.ambient_light_energy = float(cfg.get("ambient_energy", 0.36))
+		env_res.tonemap_exposure = float(cfg.get("exposure", 0.90))
+		env_res.fog_light_color = fog_col
+		env_res.fog_density = float(cfg.get("fog_density", 0.0022))
+	if sun_light != null:
+		sun_light.light_color = Color(str(cfg.get("sun_color", "#ffebd0")))
+		sun_light.light_energy = float(cfg.get("sun_energy", 0.96))
 
 func _setup_world() -> void:
 	world_builder = WorldBuilder.new()
@@ -90,10 +129,172 @@ func _setup_world() -> void:
 	hud.flight_clicked.connect(func() -> void: player.toggle_sword_flight(); hud.refresh_hud())
 	hud.boss_summon_clicked.connect(_on_summon_boss)
 	hud.breakthrough_clicked.connect(func() -> void: GameState.attempt_breakthrough())
+	hud.chapter_enter_requested.connect(func(ch_num: int) -> void: enter_chapter(ch_num))
+	hud.secret_realm_enter_requested.connect(func(rid: String, tier: int) -> void: enter_secret_realm(rid, tier))
+	hud.return_to_town_requested.connect(func() -> void: enter_town())
+	hud.secret_realm_settle_requested.connect(func() -> void: settle_secret_realm())
+	hud.treasure_clicked.connect(func() -> void: player.trigger_treasure_skill())
 	player.flight_changed.connect(func(_f: bool) -> void: hud.refresh_hud())
 
+	GameState.chapter_cleared.connect(_on_chapter_cleared)
+
 	GameState.apply_quality_preset(GameState.quality_preset)
-	GameState.notice_requested.emit("欢迎降临「云深仙镇」· WASD 行云 · 右键转视角 · C 御剑 · Tab 槽位面板")
+	GameState.notice_requested.emit("欢迎降临「云深仙镇」· M 十二章出征 · 4/G 祭法宝 · Tab 洞府")
+
+func enter_town() -> void:
+	if hud != null:
+		hud.close_victory_modal()
+		hud.close_dialogue()
+	if active_stage_builder != null and is_instance_valid(active_stage_builder):
+		active_stage_builder.queue_free()
+		active_stage_builder = null
+	if world_builder != null and not world_builder.is_inside_tree():
+		world_builder.process_mode = Node.PROCESS_MODE_INHERIT
+		add_child(world_builder)
+		move_child(world_builder, 0)
+	_apply_town_environment()
+	GameState.current_mode = "town"
+	GameState.active_secret_realm_id = ""
+	player.bounds_provider = null
+	player.set_sword_flight(false)
+	player.global_position = Vector3(0.0, 0.15, 2.5)
+	player.velocity = Vector3.ZERO
+	combat_system.configure_for_town()
+	if hud != null:
+		hud.set_radar_landmarks(world_builder.radar_landmarks, true)
+		hud.refresh_hud()
+	GameState.chapter_changed.emit("town", GameState.active_chapter_num, GameState.active_stage_id)
+	GameState.notice_requested.emit("已返回「云深仙镇」")
+
+func enter_chapter(chapter_num: int, force_unlock: bool = false) -> bool:
+	if chapter_num < 1 or chapter_num > maxi(12, GameState.chapters.size()):
+		return false
+	if not force_unlock and not GameState.is_chapter_unlocked(chapter_num):
+		GameState.notice_requested.emit("需先通关第 %d 章方可出征第 %d 章" % [chapter_num - 1, chapter_num])
+		return false
+	if hud != null:
+		hud.close_victory_modal()
+		hud.close_dialogue()
+	var ch: Dictionary = GameState.get_chapter(chapter_num)
+	var target_stage: String = str(ch.get("stageId", ChapterData.get_stage_id_for_chapter(chapter_num)))
+	var cfg: Dictionary = ChapterData.get_stage_config(target_stage)
+	_swap_to_stage_builder(target_stage, "")
+	_apply_stage_environment(cfg)
+
+	GameState.current_mode = "chapter"
+	GameState.active_chapter_num = chapter_num
+	GameState.active_stage_id = target_stage
+	GameState.selected_chapter = chapter_num
+	GameState.active_secret_realm_id = ""
+	GameState.heal_full()
+
+	player.bounds_provider = active_stage_builder
+	player.set_sword_flight(false)
+	player.global_position = active_stage_builder.spawn_pos
+	player.velocity = Vector3.ZERO
+	combat_system.configure_for_chapter(chapter_num, target_stage, active_stage_builder)
+	if hud != null:
+		hud.set_radar_landmarks(active_stage_builder.radar_landmarks, false)
+		hud.refresh_hud()
+	GameState.chapter_changed.emit("chapter", chapter_num, target_stage)
+	GameState.notice_requested.emit("%s · %s" % [str(ch.get("title", "")), str(ch.get("storyIntro", ""))])
+	return true
+
+func enter_secret_realm(realm_id: String, tier: int = 1) -> bool:
+	var sr: Dictionary = ChapterData.get_secret_realm(realm_id)
+	if sr.is_empty():
+		return false
+	if hud != null:
+		hud.close_victory_modal()
+		hud.close_dialogue()
+	var eff_tier: int = clampi(tier, 1, 10)
+	var tpl_stage: String = str(sr.get("template_stage", "blood_sea"))
+	var cfg: Dictionary = ChapterData.get_stage_config(tpl_stage)
+	_swap_to_stage_builder(tpl_stage, str(sr.get("name", "秘境")))
+	_apply_stage_environment(cfg)
+
+	GameState.current_mode = "secret_realm"
+	GameState.active_secret_realm_id = str(sr.get("id", realm_id))
+	GameState.active_secret_tier = eff_tier
+	GameState.active_stage_id = tpl_stage
+	GameState.heal_full()
+
+	player.bounds_provider = active_stage_builder
+	player.set_sword_flight(false)
+	player.global_position = active_stage_builder.spawn_pos
+	player.velocity = Vector3.ZERO
+	combat_system.configure_for_secret_realm(GameState.active_secret_realm_id, eff_tier, active_stage_builder)
+	if hud != null:
+		hud.set_radar_landmarks(active_stage_builder.radar_landmarks, false)
+		hud.refresh_hud()
+	GameState.chapter_changed.emit("secret_realm", eff_tier, tpl_stage)
+	GameState.notice_requested.emit("踏入秘境「%s · 第 %d 层」· 随时点击右上「满载归山」结算" % [str(sr.get("name", "")), eff_tier])
+	return true
+
+func settle_secret_realm() -> void:
+	if GameState.current_mode != "secret_realm":
+		enter_town()
+		return
+	var res: Dictionary = GameState.record_secret_realm_complete(
+		GameState.active_secret_realm_id,
+		GameState.active_secret_tier,
+		combat_system.secret_kills
+	)
+	if not _capture_active and not _capture_chapters_active and DisplayServer.get_name() != "headless":
+		GameState.save_game()
+	enter_town()
+	if hud != null and not _capture_active and not _capture_chapters_active:
+		var g_list: Array = res.get("gear_names", []) as Array
+		var g_txt: String = "、".join(g_list) if not g_list.is_empty() else "无"
+		var body: String = "[b]秘境结算完成：[/b]%s（第 %d 层）\n[b]斩妖：[/b]%d 只\n[b]修为经验：[/b]+%d\n[b]灵石 / 玄铁：[/b]+%d / +%d\n[b]破境丹 / 悟道点 / 精华：[/b]+%d / +%d / +%d\n[b]获得法器：[/b]%s" % [
+			str(res.get("realm_name", "")),
+			int(res.get("tier", 1)),
+			int(res.get("kills", 0)),
+			int(res.get("xp", 0)),
+			int(res.get("stones", 0)),
+			int(res.get("iron", 0)),
+			int(res.get("pills", 0)),
+			int(res.get("dao", 0)),
+			int(res.get("essence", 0)),
+			g_txt,
+		]
+		hud.show_victory_modal("秘境满载归山", body, 0, false)
+
+func _swap_to_stage_builder(target_stage: String, title_override: String) -> void:
+	if world_builder != null and world_builder.is_inside_tree():
+		world_builder.process_mode = Node.PROCESS_MODE_DISABLED
+		remove_child(world_builder)
+	if active_stage_builder != null and is_instance_valid(active_stage_builder):
+		active_stage_builder.queue_free()
+		active_stage_builder = null
+	active_stage_builder = ChapterStageBuilder.new()
+	active_stage_builder.name = "ChapterStageBuilder"
+	add_child(active_stage_builder)
+	move_child(active_stage_builder, 0)
+	active_stage_builder.build_stage(target_stage, title_override)
+
+func _on_chapter_cleared(ch_info: Dictionary, reward_summary: Dictionary) -> void:
+	if not _capture_active and not _capture_chapters_active and DisplayServer.get_name() != "headless":
+		GameState.save_game()
+	if hud == null or _capture_active or _capture_chapters_active:
+		return
+	var ch_num: int = int(reward_summary.get("chapter_num", 1))
+	var next_ch: int = int(reward_summary.get("next_chapter", 0))
+	var t_name: String = str(reward_summary.get("unlocked_treasure_name", ""))
+	var banner: String = "【十二章全通 · 太初封神！】\n\n" if ch_num == 12 else ""
+	var t_line: String = ("\n[b][color=#b86e10]解锁本命法宝：[/color][/b]%s" % t_name) if not t_name.is_empty() else ""
+	var body: String = "%s[b]讨伐首领：[/b]%s\n[b]%s[/b]\n[b]灵石 / 玄铁：[/b]+%d / +%d\n[b]破境丹 / 精华 / 悟道点：[/b]+%d / +%d / +%d%s" % [
+		banner,
+		str(ch_info.get("bossName", "")),
+		"首通嘉奖" if bool(reward_summary.get("first_clear", true)) else "再战嘉奖",
+		int(reward_summary.get("stones", 0)),
+		int(reward_summary.get("iron", 0)),
+		int(reward_summary.get("pills", 0)),
+		int(reward_summary.get("essence", 0)),
+		int(reward_summary.get("dao", 0)),
+		t_line,
+	]
+	hud.show_victory_modal("通关 · %s" % str(ch_info.get("title", "")), body, next_ch, true)
 
 func _sync_input_block(_state: bool = false) -> void:
 	var blocked: bool = hud.is_modal_open() if hud != null else false
@@ -101,15 +302,69 @@ func _sync_input_block(_state: bool = false) -> void:
 	orbit_camera.input_blocked = blocked
 
 func _on_summon_boss() -> void:
-	if player.global_position.z < 50.0:
-		player.global_position = Vector3(0.0, 0.25, 62.0)
+	if GameState.current_mode == "town":
+		if player.global_position.z < 50.0:
+			player.global_position = Vector3(0.0, 0.25, 62.0)
+	elif active_stage_builder != null:
+		player.global_position = active_stage_builder.boss_altar_pos + Vector3(0.0, 0.25, 16.0)
 	combat_system.summon_boss()
 
+func _process(_delta: float) -> void:
+	if hud == null or player == null or hud.is_modal_open():
+		if hud != null:
+			hud.set_interact_hint("")
+		return
+	var p_pos: Vector3 = player.global_position
+	if GameState.current_mode == "town":
+		var npc: Dictionary = world_builder.find_nearest_npc(p_pos, 6.2)
+		if not npc.is_empty():
+			hud.set_interact_hint("[F] 与「%s · %s」交谈" % [str(npc.get("name", "")), str(npc.get("title", ""))])
+		elif world_builder.spirit_array_ring != null and p_pos.distance_to(world_builder.spirit_array_ring.global_position) < 5.5:
+			hud.set_interact_hint("[F] 开启山门传送阵 · 十二章出征")
+		else:
+			hud.set_interact_hint("")
+	elif active_stage_builder != null:
+		var chest_i: int = active_stage_builder.find_nearest_chest(p_pos, 4.5)
+		if chest_i >= 0:
+			hud.set_interact_hint("[F] 开启古宝箱")
+		elif p_pos.distance_to(active_stage_builder.boss_altar_pos) < 8.5:
+			hud.set_interact_hint("[F/B] 敲响古钟 · 唤出守关首领")
+		elif p_pos.distance_to(active_stage_builder.return_portal_pos) < 6.0:
+			hud.set_interact_hint("[F] 归山结算" if GameState.current_mode == "secret_realm" else "[F] 返回云深仙镇")
+		else:
+			hud.set_interact_hint("")
+
+func _handle_contextual_interact() -> void:
+	var p_pos: Vector3 = player.global_position
+	if GameState.current_mode == "town":
+		var npc: Dictionary = world_builder.find_nearest_npc(p_pos, 6.2)
+		if not npc.is_empty():
+			hud.open_npc_dialogue(npc)
+		elif world_builder.spirit_array_ring != null and p_pos.distance_to(world_builder.spirit_array_ring.global_position) < 5.5:
+			hud.open_panel_tab(0)
+		else:
+			GameState.notice_requested.emit("靠近 NPC 或山门传送阵按 F 交互，或按 M 打开十二章出征")
+	elif active_stage_builder != null:
+		var chest_i: int = active_stage_builder.find_nearest_chest(p_pos, 4.5)
+		if chest_i >= 0:
+			if active_stage_builder.open_chest(chest_i):
+				GameState.record_chest_opened(combat_system.current_enemy_level)
+				hud.set_radar_landmarks(active_stage_builder.radar_landmarks, false)
+		elif p_pos.distance_to(active_stage_builder.boss_altar_pos) < 8.5:
+			combat_system.summon_boss()
+		elif p_pos.distance_to(active_stage_builder.return_portal_pos) < 6.0:
+			if GameState.current_mode == "secret_realm":
+				settle_secret_realm()
+			else:
+				enter_town()
+
 func _unhandled_input(event: InputEvent) -> void:
-	if _capture_active:
+	if _capture_active or _capture_chapters_active:
 		return
 	if event.is_action_pressed("toggle_panel"):
 		hud.toggle_main_panel()
+	elif event.is_action_pressed("toggle_chapters"):
+		hud.open_panel_tab(0)
 	elif event.is_action_pressed("camera_preset") and not hud.is_modal_open():
 		orbit_camera.cycle_preset()
 	elif event.is_action_pressed("cycle_quality"):
@@ -122,13 +377,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if hud.is_modal_open():
 			hud.close_dialogue()
 		else:
-			var npc: Dictionary = world_builder.find_nearest_npc(player.global_position, 6.2)
-			if not npc.is_empty():
-				hud.open_npc_dialogue(npc)
-			else:
-				GameState.notice_requested.emit("靠近仙镇 NPC 按 F 交谈（玄机长老/欧冶大师/青莲丹仙）")
+			_handle_contextual_interact()
 	elif event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
 		hud.close_dialogue()
+		hud.close_victory_modal()
 
 func _parse_capture_args() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
@@ -137,15 +389,19 @@ func _parse_capture_args() -> void:
 			_capture_dir = args[i + 1]
 			_capture_active = true
 			return
+		elif args[i] == "--capture-chapters" and i + 1 < args.size():
+			_capture_chapters_dir = args[i + 1]
+			_capture_chapters_active = true
+			return
 
 func _wait_frames(count: int) -> void:
-	for i: int in range(count):
+	for _i: int in range(count):
 		await get_tree().process_frame
 
-func _save_shot(filename: String, wait_count: int = 8) -> void:
+func _save_shot(dir_path: String, filename: String, wait_count: int = 8) -> void:
 	await _wait_frames(wait_count)
 	var img: Image = get_viewport().get_texture().get_image()
-	var full_path: String = _capture_dir.path_join(filename)
+	var full_path: String = dir_path.path_join(filename)
 	img.save_png(full_path)
 	print("Captured: ", full_path, " size=", img.get_size())
 
@@ -160,7 +416,7 @@ func _run_capture_sequence() -> void:
 	orbit_camera.set_view_instant(0.0, -0.22, 8.6)
 	hud._notice_panel.visible = false
 	hud.refresh_hud()
-	await _save_shot("godot_01_town_palace_hero.png", 8)
+	await _save_shot(_capture_dir, "godot_01_town_palace_hero.png", 8)
 
 	# 2. NPC Dialogue & Quest Tracker in Plaza
 	player.global_position = Vector3(-1.8, 0.15, -2.5)
@@ -171,7 +427,7 @@ func _run_capture_sequence() -> void:
 		hud.open_npc_dialogue(elder)
 	hud._notice_panel.visible = false
 	hud.refresh_hud()
-	await _save_shot("godot_02_npc_dialogue_plaza.png", 8)
+	await _save_shot(_capture_dir, "godot_02_npc_dialogue_plaza.png", 8)
 	hud.close_dialogue()
 
 	# 3. Sword Flight above Coastal Wooden Pier, Pavilion & Ocean Bay
@@ -181,7 +437,7 @@ func _run_capture_sequence() -> void:
 	orbit_camera.set_view_instant(-1.50, -0.30, 12.2)
 	hud._notice_panel.visible = false
 	hud.refresh_hud()
-	await _save_shot("godot_03_sword_flight_ocean_pier.png", 8)
+	await _save_shot(_capture_dir, "godot_03_sword_flight_ocean_pier.png", 8)
 
 	# 4. Trial Arena Combat Skills + Boss + Damage Popups + Loot Beam
 	player.set_sword_flight(false)
@@ -196,6 +452,29 @@ func _run_capture_sequence() -> void:
 	combat_system.handle_skill(1, player.global_position + Vector3(0.0, 1.0, 0.0), Vector3(0.0, 0.0, 1.0))
 	combat_system.handle_skill(3, player.global_position + Vector3(0.0, 1.0, 0.0), Vector3(0.0, 0.0, 1.0))
 	hud.refresh_hud()
-	await _save_shot("godot_04_combat_skills_boss.png", 2)
+	await _save_shot(_capture_dir, "godot_04_combat_skills_boss.png", 2)
 
+	get_tree().quit(0)
+
+func _run_capture_chapters_sequence() -> void:
+	DirAccess.make_dir_recursive_absolute(_capture_chapters_dir)
+	await _wait_frames(6)
+
+	for ch_num: int in range(1, 13):
+		var stage_id: String = ChapterData.get_stage_id_for_chapter(ch_num)
+		enter_chapter(ch_num, true)
+		var boss: EnemyActor = combat_system.summon_boss()
+		player.global_position = Vector3(0.0, 0.25, -24.0)
+		player._visual_root.rotation.y = 0.0
+		if boss != null:
+			boss.look_at(player.global_position, Vector3.UP)
+		orbit_camera.set_view_instant(0.18, -0.22, 13.5)
+		hud._notice_panel.visible = false
+		hud.refresh_hud()
+		await _save_shot(_capture_chapters_dir, "ch_%02d_%s.png" % [ch_num, stage_id], 4)
+
+	# Campaign 12-chapter UI panel shot
+	hud.open_panel_tab(0)
+	hud._notice_panel.visible = false
+	await _save_shot(_capture_chapters_dir, "campaign_ui_panel.png", 4)
 	get_tree().quit(0)
