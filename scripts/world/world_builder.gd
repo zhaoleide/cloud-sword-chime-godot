@@ -13,8 +13,10 @@ var boss_altar_ring: Node3D = null
 
 const NPC_PLAZA_LAYOUT: Dictionary = {
 	"elder_xuanji": Vector3(-3.8, 0.0, -5.8),
+	"smith_ouye": Vector3(-12.5, 0.0, -4.2),
 	"master_ouye": Vector3(-12.5, 0.0, -4.2),
 	"alchemist_qinglian": Vector3(-9.5, 0.0, 5.2),
+	"keeper_qingwei": Vector3(11.8, 0.0, -4.2),
 	"librarian_zangjing": Vector3(11.8, 0.0, -4.2),
 	"envoy_tianshu": Vector3(4.0, 0.0, -14.8),
 }
