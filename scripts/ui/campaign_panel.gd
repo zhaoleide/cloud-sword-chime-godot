@@ -29,7 +29,7 @@ func setup(font: Font) -> void:
 	offset_right = 460
 	offset_top = -300
 	offset_bottom = 300
-	add_theme_stylebox_override("panel", _make_style(Color(0.96, 0.93, 0.87, 0.97), Color(0.72, 0.56, 0.22, 0.95), 12))
+	add_theme_stylebox_override("panel", _make_style(Color(0.96, 0.93, 0.87, 0.98), Color(0.72, 0.56, 0.22, 0.96), 12))
 
 	var root_v: VBoxContainer = VBoxContainer.new()
 	root_v.add_theme_constant_override("separation", 8)
@@ -49,18 +49,27 @@ func setup(font: Font) -> void:
 
 	_return_btn = Button.new()
 	_return_btn.text = "返回云深仙镇"
+	_style_btn(_return_btn, Color("#246b67"))
 	_return_btn.pressed.connect(func() -> void: return_to_town_requested.emit())
 	hdr.add_child(_return_btn)
 
 	var cls: Button = Button.new()
 	cls.text = "× 关闭 (Tab/M)"
+	_style_btn(cls, Color("#5f4b36"))
 	cls.pressed.connect(func() -> void: close_requested.emit())
 	hdr.add_child(cls)
 
-	# Tabs
+	# Tabs styled as warm Xuan-paper parchment + jade/gold active tab
 	_tabs = TabContainer.new()
 	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tabs.add_theme_stylebox_override("panel", _make_style(Color(0.94, 0.90, 0.82, 0.98), Color(0.76, 0.60, 0.28, 0.85), 8, 10))
+	_tabs.add_theme_stylebox_override("tab_selected", _make_style(Color("#1e625e"), Color("#e0b84c"), 6, 8))
+	_tabs.add_theme_stylebox_override("tab_unselected", _make_style(Color("#e4dccb"), Color("#b8ab92"), 6, 8))
+	_tabs.add_theme_stylebox_override("tab_hovered", _make_style(Color("#d6cbb4"), Color("#c99d4a"), 6, 8))
+	_tabs.add_theme_color_override("font_selected_color", Color("#fff9ea"))
+	_tabs.add_theme_color_override("font_unselected_color", Color("#2a241b"))
+	_tabs.add_theme_color_override("font_hovered_color", Color("#2a241b"))
 	root_v.add_child(_tabs)
 
 	_campaign_vbox = _add_scroll_tab("十二章出征")
@@ -117,6 +126,7 @@ func _build_realm_and_slots_tab() -> void:
 
 	var save_b: Button = Button.new()
 	save_b.text = "手动存档"
+	_style_btn(save_b, Color("#246b67"))
 	save_b.pressed.connect(func() -> void:
 		if GameState.save_game():
 			GameState.notice_requested.emit("仙途存档已写入本地")
@@ -125,6 +135,7 @@ func _build_realm_and_slots_tab() -> void:
 
 	var load_b: Button = Button.new()
 	load_b.text = "读取存档"
+	_style_btn(load_b, Color("#3b6e8c"))
 	load_b.pressed.connect(func() -> void:
 		if GameState.load_game():
 			GameState.notice_requested.emit("已读取存档进度")
@@ -134,6 +145,7 @@ func _build_realm_and_slots_tab() -> void:
 
 	var bt_b: Button = Button.new()
 	bt_b.text = "渡劫破境 (R)"
+	_style_btn(bt_b, Color("#a87b1e"))
 	bt_b.pressed.connect(func() -> void:
 		breakthrough_requested.emit()
 		refresh()
@@ -142,6 +154,7 @@ func _build_realm_and_slots_tab() -> void:
 
 	var boss_b: Button = Button.new()
 	boss_b.text = "敲钟唤首领 (B)"
+	_style_btn(boss_b, Color("#9e3528"))
 	boss_b.pressed.connect(func() -> void:
 		close_requested.emit()
 		boss_summon_requested.emit()
@@ -169,22 +182,32 @@ func _clear_children(node: Node) -> void:
 	for c: Node in node.get_children():
 		c.queue_free()
 
-func _make_style(bg: Color, border: Color, radius: int = 8) -> StyleBoxFlat:
+func _make_style(bg: Color, border: Color, radius: int = 8, margin: int = 8) -> StyleBoxFlat:
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = 10
-	sb.content_margin_right = 10
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
+	sb.content_margin_left = margin
+	sb.content_margin_right = margin
+	sb.content_margin_top = margin
+	sb.content_margin_bottom = margin
 	return sb
+
+func _style_btn(b: Button, accent: Color = Color("#246b67")) -> void:
+	b.add_theme_stylebox_override("normal", _make_style(accent, Color("#e0b84c"), 6, 8))
+	b.add_theme_stylebox_override("hover", _make_style(accent.lightened(0.14), Color("#ffe082"), 6, 8))
+	b.add_theme_stylebox_override("pressed", _make_style(accent.darkened(0.15), Color("#ffd54f"), 6, 8))
+	b.add_theme_stylebox_override("disabled", _make_style(Color("#c9c2b4"), Color("#a69e8e"), 6, 8))
+	b.add_theme_color_override("font_color", Color("#fff9ea"))
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_color_override("font_pressed_color", Color("#fff3cc"))
+	b.add_theme_color_override("font_disabled_color", Color("#635c50"))
 
 func _make_card(border_col: Color) -> PanelContainer:
 	var p: PanelContainer = PanelContainer.new()
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.add_theme_stylebox_override("panel", _make_style(Color(0.99, 0.97, 0.93, 0.96), border_col, 8))
+	p.add_theme_stylebox_override("panel", _make_style(Color(0.99, 0.97, 0.93, 0.96), border_col, 8, 9))
 	return p
 
 func _rebuild_campaign_tab() -> void:
@@ -194,7 +217,7 @@ func _rebuild_campaign_tab() -> void:
 	var d_card: PanelContainer = _make_card(Color("#3a6e6a"))
 	_campaign_vbox.add_child(d_card)
 	var dv: VBoxContainer = VBoxContainer.new()
-	dv.add_theme_constant_override("separation", 4)
+	dv.add_theme_constant_override("separation", 5)
 	d_card.add_child(dv)
 
 	var d_row: HBoxContainer = HBoxContainer.new()
@@ -210,8 +233,12 @@ func _rebuild_campaign_tab() -> void:
 		b.text = str(dm.get("name", did))
 		var is_cur: bool = (GameState.difficulty_id == did)
 		if is_cur:
-			b.add_theme_stylebox_override("normal", _make_style(Color(str(dm.get("color", "#2B7A78"))), Color("#ffd86b"), 6))
-			b.add_theme_color_override("font_color", Color.WHITE)
+			_style_btn(b, Color(str(dm.get("color", "#2B7A78"))))
+		else:
+			b.add_theme_stylebox_override("normal", _make_style(Color("#ebe3d3"), Color("#b8ab92"), 6, 7))
+			b.add_theme_stylebox_override("hover", _make_style(Color("#dcd2bc"), Color("#c99d4a"), 6, 7))
+			b.add_theme_color_override("font_color", Color("#2a241b"))
+			b.add_theme_color_override("font_hover_color", Color("#19403e"))
 		var captured_did: String = did
 		b.pressed.connect(func() -> void:
 			GameState.set_difficulty(captured_did)
@@ -237,11 +264,15 @@ func _rebuild_campaign_tab() -> void:
 	for wid: String in ChapterData.WORLD_ORDER:
 		var wmeta: Dictionary = ChapterData.get_world_meta(wid)
 		var w_col: Color = Color(str(wmeta.get("badge_color", "#2B7A78")))
+		var banner: PanelContainer = PanelContainer.new()
+		banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		banner.add_theme_stylebox_override("panel", _make_style(w_col, w_col.lightened(0.28), 6, 7))
 		var wh: Label = Label.new()
 		wh.text = "▍ %s — %s" % [str(wmeta.get("name", "")), str(wmeta.get("subtitle", ""))]
-		wh.add_theme_font_size_override("font_size", 16)
-		wh.add_theme_color_override("font_color", w_col.darkened(0.15))
-		_campaign_vbox.add_child(wh)
+		wh.add_theme_font_size_override("font_size", 15)
+		wh.add_theme_color_override("font_color", Color.WHITE)
+		banner.add_child(wh)
+		_campaign_vbox.add_child(banner)
 
 		for ch: Dictionary in GameState.chapters:
 			if str(ch.get("world", "")) != wid:
@@ -252,7 +283,7 @@ func _rebuild_campaign_tab() -> void:
 			var unlocked: bool = GameState.is_chapter_unlocked(ch_num)
 			var cleared: bool = GameState.is_chapter_cleared(stage_id)
 
-			var card: PanelContainer = _make_card(w_col if unlocked else Color("#9e998f"))
+			var card: PanelContainer = _make_card(w_col if unlocked else Color("#b5aea0"))
 			_campaign_vbox.add_child(card)
 			var h: HBoxContainer = HBoxContainer.new()
 			h.add_theme_constant_override("separation", 10)
@@ -294,9 +325,10 @@ func _rebuild_campaign_tab() -> void:
 			iv.add_child(lore_lbl)
 
 			var go_btn: Button = Button.new()
-			go_btn.custom_minimum_size = Vector2(108, 42)
+			go_btn.custom_minimum_size = Vector2(110, 42)
 			go_btn.text = "再战此章" if cleared else ("出征此章" if unlocked else "待前章破")
 			go_btn.disabled = not unlocked
+			_style_btn(go_btn, w_col if not cleared else Color("#2d7a4c"))
 			var c_num: int = ch_num
 			go_btn.pressed.connect(func() -> void:
 				chapter_enter_requested.emit(c_num)
@@ -314,6 +346,7 @@ func _rebuild_secret_tab() -> void:
 	top.add_child(l1)
 	var minus_b: Button = Button.new()
 	minus_b.text = " - "
+	_style_btn(minus_b, Color("#4e5c5a"))
 	minus_b.pressed.connect(func() -> void:
 		_secret_tier = maxi(1, _secret_tier - 1)
 		_rebuild_secret_tab()
@@ -325,6 +358,7 @@ func _rebuild_secret_tab() -> void:
 	top.add_child(_tier_lbl)
 	var plus_b: Button = Button.new()
 	plus_b.text = " + "
+	_style_btn(plus_b, Color("#4e5c5a"))
 	plus_b.pressed.connect(func() -> void:
 		_secret_tier = mini(10, _secret_tier + 1)
 		_rebuild_secret_tab()
@@ -332,7 +366,8 @@ func _rebuild_secret_tab() -> void:
 	top.add_child(plus_b)
 
 	for sr: Dictionary in ChapterData.SECRET_REALMS:
-		var card: PanelContainer = _make_card(Color(str(sr.get("accent_color", "#2B7A78"))))
+		var sr_col: Color = Color(str(sr.get("accent_color", "#2B7A78")))
+		var card: PanelContainer = _make_card(sr_col)
 		_secret_vbox.add_child(card)
 		var h: HBoxContainer = HBoxContainer.new()
 		h.add_theme_constant_override("separation", 10)
@@ -356,8 +391,9 @@ func _rebuild_secret_tab() -> void:
 		dl.add_theme_color_override("font_color", Color("#3b3428"))
 		v.add_child(dl)
 		var enter_b: Button = Button.new()
-		enter_b.custom_minimum_size = Vector2(108, 40)
+		enter_b.custom_minimum_size = Vector2(110, 40)
 		enter_b.text = "进入秘境"
+		_style_btn(enter_b, sr_col)
 		var sr_id: String = str(sr.get("id", ""))
 		enter_b.pressed.connect(func() -> void:
 			secret_realm_enter_requested.emit(sr_id, _secret_tier)
@@ -404,8 +440,9 @@ func _rebuild_forge_tab() -> void:
 		v.add_child(l_sub)
 
 		var eb: Button = Button.new()
-		eb.custom_minimum_size = Vector2(108, 40)
+		eb.custom_minimum_size = Vector2(110, 40)
 		eb.text = "强化槽位"
+		_style_btn(eb, Color("#b56c24"))
 		var cap_slot: String = slot_key
 		eb.pressed.connect(func() -> void:
 			GameState.enhance_slot(cap_slot)
@@ -418,6 +455,7 @@ func _rebuild_forge_tab() -> void:
 	_forge_vbox.add_child(foot)
 	var eq_btn: Button = Button.new()
 	eq_btn.text = "一键换装最强法器"
+	_style_btn(eq_btn, Color("#246b67"))
 	eq_btn.pressed.connect(func() -> void:
 		GameState.equip_best_gear()
 		refresh()
@@ -425,6 +463,7 @@ func _rebuild_forge_tab() -> void:
 	foot.add_child(eq_btn)
 	var salv_btn: Button = Button.new()
 	salv_btn.text = "一键熔炼冗余装备（当前背包 %d 件）" % GameState.inventory.size()
+	_style_btn(salv_btn, Color("#8f4328"))
 	salv_btn.pressed.connect(func() -> void:
 		GameState.salvage_unused_gear()
 		refresh()
@@ -449,7 +488,8 @@ func _rebuild_arts_tab() -> void:
 		var a_id: String = str(a_id_v)
 		var am: Dictionary = GameState.arts[a_id] as Dictionary
 		var cur_lv: int = int(GameState.art_levels.get(a_id, 0))
-		var card: PanelContainer = _make_card(Color(str(am.get("color", "#2B7A78"))))
+		var a_col: Color = Color(str(am.get("color", "#2B7A78")))
+		var card: PanelContainer = _make_card(a_col)
 		_arts_vbox.add_child(card)
 		var h: HBoxContainer = HBoxContainer.new()
 		h.add_theme_constant_override("separation", 10)
@@ -469,9 +509,10 @@ func _rebuild_arts_tab() -> void:
 		sl.add_theme_color_override("font_color", Color("#403a30"))
 		v.add_child(sl)
 		var ub: Button = Button.new()
-		ub.custom_minimum_size = Vector2(96, 38)
+		ub.custom_minimum_size = Vector2(98, 38)
 		ub.text = "已圆满" if cur_lv >= 5 else "参悟 (+1)"
 		ub.disabled = cur_lv >= 5 or GameState.dao_points < 1
+		_style_btn(ub, a_col)
 		var cap_aid: String = a_id
 		ub.pressed.connect(func() -> void:
 			GameState.upgrade_art(cap_aid)
@@ -499,7 +540,8 @@ func _rebuild_treasure_tab() -> void:
 		var unlocked: bool = GameState.unlocked_treasures.has(t_id)
 		var stars: int = int(GameState.unlocked_treasures.get(t_id, 0))
 		var is_eq: bool = (GameState.equipped_treasure_id == t_id)
-		var card: PanelContainer = _make_card(Color(str(tm.get("color", "#d9a93c"))) if unlocked else Color("#9e998f"))
+		var t_col: Color = Color(str(tm.get("color", "#d9a93c")))
+		var card: PanelContainer = _make_card(t_col if unlocked else Color("#b5aea0"))
 		_treasure_vbox.add_child(card)
 		var h: HBoxContainer = HBoxContainer.new()
 		h.add_theme_constant_override("separation", 8)
@@ -531,9 +573,10 @@ func _rebuild_treasure_tab() -> void:
 		btns.add_theme_constant_override("separation", 4)
 		h.add_child(btns)
 		var eq_b: Button = Button.new()
-		eq_b.custom_minimum_size = Vector2(90, 30)
+		eq_b.custom_minimum_size = Vector2(92, 30)
 		eq_b.text = "主战中" if is_eq else "设为主战"
 		eq_b.disabled = not unlocked or is_eq
+		_style_btn(eq_b, Color("#246b67"))
 		var cap_tid: String = t_id
 		eq_b.pressed.connect(func() -> void:
 			GameState.equip_treasure(cap_tid)
@@ -541,9 +584,10 @@ func _rebuild_treasure_tab() -> void:
 		)
 		btns.add_child(eq_b)
 		var up_b: Button = Button.new()
-		up_b.custom_minimum_size = Vector2(90, 30)
+		up_b.custom_minimum_size = Vector2(92, 30)
 		up_b.text = "满星" if stars >= 5 else "升星"
 		up_b.disabled = not unlocked or stars >= 5
+		_style_btn(up_b, Color("#a87b1e"))
 		up_b.pressed.connect(func() -> void:
 			GameState.upgrade_treasure(cap_tid)
 			refresh()

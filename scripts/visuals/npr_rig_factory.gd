@@ -388,7 +388,15 @@ static func build_monster_rig(kind: String, scale_mult: float = 1.0) -> Node3D:
 			var skin_mat: ShaderMaterial = make_toon_mat(Color("#e8f2ea"), 0, 1.0, true)
 			add_cyl(root, 0.42, 1.05, 2.7, Vector3(0.0, 1.55, 0.0), robe_mat, 10)
 			add_cyl(root, 0.62, 0.42, 1.25, Vector3(0.0, 3.25, 0.0), robe_mat, 10)
+			# Shoulder leaf pauldrons & chest emerald spirit gem
+			add_sphere(root, 0.34, Vector3(-0.68, 3.65, 0.0), jade_mat, Vector3(1.25, 0.55, 0.95))
+			add_sphere(root, 0.34, Vector3(0.68, 3.65, 0.0), jade_mat, Vector3(1.25, 0.55, 0.95))
+			add_sphere(root, 0.18, Vector3(0.0, 3.30, -0.56), jade_mat, Vector3(0.85, 1.25, 0.45))
+			# Head, hat, emerald eyes & brow crest facing -Z
 			add_sphere(root, 0.42, Vector3(0.0, 4.18, 0.0), skin_mat)
+			add_sphere(root, 0.075, Vector3(-0.15, 4.20, -0.38), jade_mat)
+			add_sphere(root, 0.075, Vector3(0.15, 4.20, -0.38), jade_mat)
+			add_box(root, Vector3(0.12, 0.22, 0.08), Vector3(0.0, 4.38, -0.38), jade_mat)
 			add_cyl(root, 0.12, 1.15, 0.42, Vector3(0.0, 4.58, 0.0), jade_mat, 8)
 			for i: int in range(6):
 				var ang: float = float(i) * TAU / 6.0
@@ -417,9 +425,18 @@ static func build_monster_rig(kind: String, scale_mult: float = 1.0) -> Node3D:
 			var asura_mat: ShaderMaterial = make_toon_mat(Color("#6e1a28"), 0, 1.0, true, Color("#ff6e80"), 0.55, Color("#3a0b14"), 0.25)
 			var bone_mat: ShaderMaterial = make_toon_mat(Color("#e8ddd0"), 0, 1.0, true)
 			var blood_glow: ShaderMaterial = make_toon_mat(Color("#ff2e48"), 0, 1.0, false, Color("#ffa3b0"), 1.0, Color("#e01f3a"), 1.85)
+			var gold_eye: ShaderMaterial = make_toon_mat(Color("#ffd859"), 0, 1.0, false, Color.WHITE, 1.0, Color("#ffbe33"), 1.9)
 			add_cyl(root, 0.72, 1.02, 2.1, Vector3(0.0, 1.15, 0.0), asura_mat, 8)
 			add_box(root, Vector3(1.95, 1.55, 1.15), Vector3(0.0, 2.95, 0.0), asura_mat)
+			# Armored shoulder pauldrons & glowing chest blood core
+			add_box(root, Vector3(0.78, 0.58, 0.85), Vector3(-1.28, 3.55, 0.0), asura_mat, Vector3(0.0, 0.0, 20.0))
+			add_box(root, Vector3(0.78, 0.58, 0.85), Vector3(1.28, 3.55, 0.0), asura_mat, Vector3(0.0, 0.0, -20.0))
+			add_sphere(root, 0.30, Vector3(0.0, 3.12, -0.58), blood_glow, Vector3(1.0, 1.1, 0.45))
+			# Head, crimson eyes & golden third eye facing -Z
 			add_sphere(root, 0.52, Vector3(0.0, 4.25, 0.0), asura_mat)
+			add_sphere(root, 0.09, Vector3(-0.18, 4.25, -0.47), blood_glow)
+			add_sphere(root, 0.09, Vector3(0.18, 4.25, -0.47), blood_glow)
+			add_sphere(root, 0.075, Vector3(0.0, 4.46, -0.46), gold_eye, Vector3(0.8, 1.35, 0.6))
 			add_cyl(root, 0.05, 0.18, 1.35, Vector3(-0.48, 4.95, 0.0), bone_mat, 6).rotation_degrees = Vector3(12.0, 0.0, 26.0)
 			add_cyl(root, 0.05, 0.18, 1.35, Vector3(0.48, 4.95, 0.0), bone_mat, 6).rotation_degrees = Vector3(12.0, 0.0, -26.0)
 			for side: float in [-1.0, 1.0]:
@@ -445,22 +462,48 @@ static func build_monster_rig(kind: String, scale_mult: float = 1.0) -> Node3D:
 			root.add_child(lotus_node)
 			var robe_mat: ShaderMaterial = make_toon_mat(Color("#e8f7f2"), 0, 1.0, true, Color("#7ef5dc"), 0.55)
 			var jade_mat: ShaderMaterial = make_toon_mat(Color("#2ca898"), 0, 1.0, true, Color("#9effef"), 0.7, Color("#26a896"), 0.65)
+			var gold_l: ShaderMaterial = make_toon_mat(Color("#f0c850"), 0, 1.0, false, Color("#fff8d6"), 1.0, Color("#e0b23a"), 1.35)
+			var eye_j: ShaderMaterial = make_toon_mat(Color("#48f2dc"), 0, 1.0, false, Color.WHITE, 1.0, Color("#24d4c2"), 1.6)
 			add_cyl(root, 0.42, 0.92, 2.5, Vector3(0.0, 2.05, 0.0), robe_mat, 12)
 			add_cyl(root, 0.52, 0.42, 1.1, Vector3(0.0, 3.45, 0.0), jade_mat, 12)
+			# Pearl collar & luminous chest lotus core
+			var collar_mi: MeshInstance3D = MeshInstance3D.new()
+			var c_torus: TorusMesh = TorusMesh.new()
+			c_torus.inner_radius = 0.42
+			c_torus.outer_radius = 0.52
+			collar_mi.mesh = c_torus
+			collar_mi.position = Vector3(0.0, 3.92, 0.0)
+			collar_mi.material_override = gold_l
+			root.add_child(collar_mi)
+			add_sphere(root, 0.20, Vector3(0.0, 3.38, -0.46), eye_j, Vector3(1.0, 1.0, 0.45))
+			# Serene eyes & golden forehead lotus crest
 			add_sphere(root, 0.42, Vector3(0.0, 4.35, 0.0), make_toon_mat(Color("#f7dfd0"), 0, 1.0, true))
+			add_sphere(root, 0.065, Vector3(-0.14, 4.38, -0.39), eye_j)
+			add_sphere(root, 0.065, Vector3(0.14, 4.38, -0.39), eye_j)
+			add_cyl(root, 0.04, 0.16, 0.42, Vector3(0.0, 4.78, -0.22), gold_l, 6)
 			add_box(root, Vector3(0.22, 2.6, 0.08), Vector3(-1.15, 2.9, 0.55), jade_mat, Vector3(12.0, 0.0, -18.0))
 			add_box(root, Vector3(0.22, 2.6, 0.08), Vector3(1.15, 2.9, 0.55), jade_mat, Vector3(12.0, 0.0, 18.0))
 			_add_boss_halo(root, 3.9, 0.95, 1.95, 2.18, Color("#4ef2de"))
 		"celestial_general":
 			var gold_arm: ShaderMaterial = make_toon_mat(Color("#d9a838"), 0, 1.0, true, Color("#fff2b0"), 0.68, Color("#b8801e"), 0.32, 0.78, 0.25)
 			var red_cloak: ShaderMaterial = make_toon_mat(Color("#b83328"), 0, 1.0, true, Color("#ffae8a"), 0.4)
+			var sun_glow: ShaderMaterial = make_toon_mat(Color("#ffe985"), 0, 1.0, false, Color.WHITE, 1.0, Color("#ffd147"), 1.9)
 			add_cyl(root, 0.72, 0.96, 2.25, Vector3(0.0, 1.25, 0.0), gold_arm, 10)
 			add_box(root, Vector3(2.05, 1.65, 1.2), Vector3(0.0, 3.05, 0.0), gold_arm)
+			# Broad golden pauldrons & chest sun-disk emblem
+			add_sphere(root, 0.52, Vector3(-1.32, 3.62, 0.0), gold_arm, Vector3(1.18, 0.80, 1.0))
+			add_sphere(root, 0.52, Vector3(1.32, 3.62, 0.0), gold_arm, Vector3(1.18, 0.80, 1.0))
+			add_cyl(root, 0.38, 0.38, 0.14, Vector3(0.0, 3.22, -0.62), sun_glow, 14).rotation_degrees = Vector3(90.0, 0.0, 0.0)
 			add_box(root, Vector3(1.9, 3.4, 0.24), Vector3(0.0, 2.35, 0.76), red_cloak, Vector3(10.0, 0.0, 0.0))
+			# Helmet, winged crest & blazing gold eyes facing -Z
 			add_sphere(root, 0.50, Vector3(0.0, 4.35, 0.0), gold_arm)
+			add_sphere(root, 0.085, Vector3(-0.17, 4.36, -0.46), sun_glow)
+			add_sphere(root, 0.085, Vector3(0.17, 4.36, -0.46), sun_glow)
+			add_box(root, Vector3(0.12, 0.55, 0.32), Vector3(-0.56, 4.72, 0.0), sun_glow, Vector3(15.0, 0.0, 28.0))
+			add_box(root, Vector3(0.12, 0.55, 0.32), Vector3(0.56, 4.72, 0.0), sun_glow, Vector3(15.0, 0.0, -28.0))
 			add_cyl(root, 0.04, 0.22, 1.4, Vector3(0.0, 5.2, 0.0), red_cloak, 8)
 			add_cyl(root, 0.07, 0.07, 5.2, Vector3(1.55, 2.8, -0.5), gold_arm, 8).rotation_degrees = Vector3(-16.0, 0.0, -8.0)
-			add_box(root, Vector3(0.85, 0.42, 0.14), Vector3(1.82, 4.85, -1.1), make_toon_mat(Color("#ffe985"), 0, 1.0, false, Color.WHITE, 1.0, Color("#ffd147"), 1.7))
+			add_box(root, Vector3(0.85, 0.42, 0.14), Vector3(1.82, 4.85, -1.1), sun_glow)
 			_add_boss_halo(root, 3.8, 1.05, 2.25, 2.52, Color("#ffd458"))
 		"thunder_deity":
 			var armor_mat: ShaderMaterial = make_toon_mat(Color("#3b2e66"), 0, 1.0, true, Color("#c7a8ff"), 0.65, Color("#241b45"), 0.28, 0.55, 0.3)
@@ -468,7 +511,16 @@ static func build_monster_rig(kind: String, scale_mult: float = 1.0) -> Node3D:
 			var volt_mat: ShaderMaterial = make_toon_mat(Color("#c496ff"), 0, 1.0, false, Color.WHITE, 1.0, Color("#9654ff"), 2.0)
 			add_cyl(root, 0.72, 0.98, 2.35, Vector3(0.0, 1.25, 0.0), armor_mat, 10)
 			add_box(root, Vector3(2.15, 1.65, 1.25), Vector3(0.0, 3.15, 0.0), armor_mat)
+			# Broad pauldrons & chest lightning emblem
+			add_box(root, Vector3(0.82, 0.56, 0.90), Vector3(-1.38, 3.66, 0.0), gold_mat, Vector3(0.0, 0.0, 18.0))
+			add_box(root, Vector3(0.82, 0.56, 0.90), Vector3(1.38, 3.66, 0.0), gold_mat, Vector3(0.0, 0.0, -18.0))
+			add_box(root, Vector3(0.24, 0.82, 0.16), Vector3(0.0, 3.22, -0.66), volt_mat, Vector3(0.0, 0.0, 22.0))
+			# Electric violet eyes & golden thunder crown
 			add_sphere(root, 0.52, Vector3(0.0, 4.45, 0.0), gold_mat)
+			add_sphere(root, 0.09, Vector3(-0.18, 4.46, -0.48), volt_mat)
+			add_sphere(root, 0.09, Vector3(0.18, 4.46, -0.48), volt_mat)
+			for cx: float in [-0.28, 0.0, 0.28]:
+				add_cyl(root, 0.03, 0.10, 0.55 if cx == 0.0 else 0.38, Vector3(cx, 5.05, -0.05), gold_mat, 6)
 			add_cyl(root, 0.07, 0.07, 5.2, Vector3(1.65, 2.9, -0.45), volt_mat, 8)
 			_add_boss_halo(root, 3.8, 1.15, 2.35, 2.60, Color("#b488ff"))
 			for i: int in range(6):
@@ -480,7 +532,18 @@ static func build_monster_rig(kind: String, scale_mult: float = 1.0) -> Node3D:
 			var white_mat: ShaderMaterial = make_toon_mat(Color("#f5f2e6"), 0, 1.0, false, Color.WHITE, 1.0, Color("#e8e0cc"), 1.1)
 			add_cyl(root, 0.78, 1.35, 2.9, Vector3(0.0, 1.55, 0.0), dark_mat, 12)
 			add_box(root, Vector3(2.45, 1.85, 1.35), Vector3(0.0, 3.55, 0.0), dark_mat)
+			# Floating gold shoulder pauldrons & glowing chest Taiji emblem
+			add_sphere(root, 0.56, Vector3(-1.62, 4.18, 0.0), gold_mat, Vector3(1.2, 0.75, 1.0))
+			add_sphere(root, 0.56, Vector3(1.62, 4.18, 0.0), gold_mat, Vector3(1.2, 0.75, 1.0))
+			add_cyl(root, 0.48, 0.48, 0.14, Vector3(0.0, 3.60, -0.70), white_mat, 16).rotation_degrees = Vector3(90.0, 0.0, 0.0)
+			add_sphere(root, 0.20, Vector3(-0.18, 3.60, -0.76), gold_mat)
+			add_sphere(root, 0.20, Vector3(0.18, 3.60, -0.76), dark_mat)
+			# Radiant eyes & triple-peak golden deity crown
 			add_sphere(root, 0.58, Vector3(0.0, 4.95, 0.0), gold_mat)
+			add_sphere(root, 0.10, Vector3(-0.20, 4.98, -0.54), white_mat)
+			add_sphere(root, 0.10, Vector3(0.20, 4.98, -0.54), white_mat)
+			for cx: float in [-0.36, 0.0, 0.36]:
+				add_cyl(root, 0.03, 0.12, 0.85 if cx == 0.0 else 0.58, Vector3(cx, 5.72, -0.05), gold_mat, 6)
 			_add_boss_halo(root, 3.9, 1.25, 2.75, 3.15, Color("#f0c850"))
 			_add_boss_halo(root, 3.9, 1.25, 1.85, 2.15, Color("#f5f2e6"))
 			for i: int in range(4):
@@ -789,10 +852,10 @@ static func build_giant_sword_monument(scale_mult: float = 1.0, glow_color: Colo
 	var rock_mat: ShaderMaterial = make_toon_mat(Color("#544038"), 0, 1.0, true, glow_color.lightened(0.25), 0.35)
 	var sw: Node3D = build_sword_mesh(glow_color, Color("#c99d4a"))
 	sw.scale = Vector3(3.2, 6.8, 3.2)
-	sw.position = Vector3(0.0, 9.2, 0.0)
-	sw.rotation_degrees = Vector3(168.0, 18.0, 10.0)
+	sw.position = Vector3(0.0, 8.6, 0.0)
+	sw.rotation_degrees = Vector3(175.0, 18.0, 5.0)
 	root.add_child(sw)
-	add_cyl(root, 1.2, 2.2, 1.4, Vector3(0.0, 0.7, 0.0), rock_mat, 7)
+	add_cyl(root, 1.8, 2.8, 1.8, Vector3(0.0, 0.9, 0.0), rock_mat, 7)
 	root.scale = Vector3.ONE * scale_mult
 	return root
 
@@ -884,7 +947,8 @@ static func build_boss_bell_altar(boss_name: String, accent: Color) -> Node3D:
 		add_cyl(root, 0.22, 0.26, 4.2, Vector3(sx, 2.45, 0.0), stone_mat, 10)
 	add_box(root, Vector3(4.8, 0.42, 0.55), Vector3(0.0, 4.55, 0.0), bell_mat)
 	add_cyl(root, 0.58, 0.96, 1.75, Vector3(0.0, 3.05, 0.0), bell_mat, 14)
-	var lbl: Label3D = make_label_3d("敲钟唤首领 · %s [F/B]" % boss_name, Vector3(0.0, 5.8, 0.0), 0.011, Color("#ffe9a6"), 40)
+	var lbl: Label3D = make_label_3d("敲钟唤首领 · %s [F/B]" % boss_name, Vector3(0.0, 6.4, 0.0), 0.011, Color("#ffe9a6"), 40)
+	lbl.name = "BellLabel"
 	root.add_child(lbl)
 	return root
 

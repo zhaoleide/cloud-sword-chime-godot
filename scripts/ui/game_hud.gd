@@ -373,7 +373,7 @@ func _build_bottom_skill_bar(root: Control) -> void:
 		["3", "九天引雷", Color("#a988ff"), 2],
 		["4 / G", "青竹剑匣", Color("#f2c85c"), 99],
 		["C", "御剑飞行", Color("#58c6ff"), -2],
-		["B", "敲钟唤龙", Color("#ffba4a"), -3],
+		["B", "唤出首领", Color("#ffba4a"), -3],
 		["R", "渡劫破境", Color("#ffe066"), -4],
 	]
 	_skill_cd_lbls.clear()

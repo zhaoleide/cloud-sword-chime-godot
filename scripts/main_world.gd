@@ -137,9 +137,14 @@ func _setup_world() -> void:
 	player.flight_changed.connect(func(_f: bool) -> void: hud.refresh_hud())
 
 	GameState.chapter_cleared.connect(_on_chapter_cleared)
+	combat_system.boss_state_changed.connect(_on_boss_state_changed)
 
 	GameState.apply_quality_preset(GameState.quality_preset)
 	GameState.notice_requested.emit("欢迎降临「云深仙镇」· M 十二章出征 · 4/G 祭法宝 · Tab 洞府")
+
+func _on_boss_state_changed(active: bool, _b_name: String, _hp: int, _max_hp: int) -> void:
+	if active_stage_builder != null and is_instance_valid(active_stage_builder):
+		active_stage_builder.set_boss_active(active)
 
 func enter_town() -> void:
 	if hud != null:

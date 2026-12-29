@@ -426,7 +426,8 @@ func add_spirit_stones(amount: int) -> void:
 	stats_changed.emit()
 
 func take_damage(raw_dmg: int) -> int:
-	var final_dmg: int = maxi(1, raw_dmg - int(defense * 0.45))
+	var min_dmg: int = maxi(1, int(round(float(raw_dmg) * 0.30)))
+	var final_dmg: int = maxi(min_dmg, raw_dmg - int(defense * 0.45))
 	hp = maxi(0, hp - final_dmg)
 	stats_changed.emit()
 	return final_dmg

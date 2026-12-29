@@ -15,7 +15,12 @@ var mechanic_zones: Array[Dictionary] = []
 var radar_landmarks: Array[Dictionary] = []
 
 var _spin_nodes: Array[Node3D] = []
+var _boss_bell_label: Label3D = null
 var _time: float = 0.0
+
+func set_boss_active(active: bool) -> void:
+	if _boss_bell_label != null and is_instance_valid(_boss_bell_label):
+		_boss_bell_label.visible = not active
 
 func _process(delta: float) -> void:
 	_time += delta
@@ -207,6 +212,7 @@ func _build_landmarks(accent_col: Color, title_override: String) -> void:
 	var altar: Node3D = NprRigFactory.build_boss_bell_altar(boss_name, accent_col)
 	altar.position = boss_altar_pos
 	add_child(altar)
+	_boss_bell_label = altar.get_node_or_null("BellLabel") as Label3D
 	var b_ring: MeshInstance3D = MeshInstance3D.new()
 	var tm: TorusMesh = TorusMesh.new()
 	tm.inner_radius = 8.4
