@@ -15,17 +15,21 @@ var _capture_dir: String = ""
 var _capture_active: bool = false
 var _capture_chapters_dir: String = ""
 var _capture_chapters_active: bool = false
+var _capture_showcase_dir: String = ""
+var _capture_showcase_active: bool = false
 
 func _ready() -> void:
 	_setup_environment()
 	_setup_world()
 	_parse_capture_args()
-	if not _capture_active and not _capture_chapters_active and DisplayServer.get_name() != "headless":
+	if not _capture_active and not _capture_chapters_active and not _capture_showcase_active and DisplayServer.get_name() != "headless":
 		GameState.load_game()
 	if _capture_active:
 		_run_capture_sequence()
 	elif _capture_chapters_active:
 		_run_capture_chapters_sequence()
+	elif _capture_showcase_active:
+		_run_capture_showcase_sequence()
 
 func _exit_tree() -> void:
 	if world_builder != null and not world_builder.is_inside_tree():
@@ -245,10 +249,10 @@ func settle_secret_realm() -> void:
 		GameState.active_secret_tier,
 		combat_system.secret_kills
 	)
-	if not _capture_active and not _capture_chapters_active and DisplayServer.get_name() != "headless":
+	if not _capture_active and not _capture_chapters_active and not _capture_showcase_active and DisplayServer.get_name() != "headless":
 		GameState.save_game()
 	enter_town()
-	if hud != null and not _capture_active and not _capture_chapters_active:
+	if hud != null and not _capture_active and not _capture_chapters_active and not _capture_showcase_active:
 		var g_list: Array = res.get("gear_names", []) as Array
 		var g_txt: String = "、".join(g_list) if not g_list.is_empty() else "无"
 		var body: String = "[b]秘境结算完成：[/b]%s（第 %d 层）\n[b]斩妖：[/b]%d 只\n[b]修为经验：[/b]+%d\n[b]灵石 / 玄铁：[/b]+%d / +%d\n[b]破境丹 / 悟道点 / 精华：[/b]+%d / +%d / +%d\n[b]获得法器：[/b]%s" % [
@@ -279,9 +283,9 @@ func _swap_to_stage_builder(target_stage: String, title_override: String) -> voi
 	active_stage_builder.build_stage(target_stage, title_override)
 
 func _on_chapter_cleared(ch_info: Dictionary, reward_summary: Dictionary) -> void:
-	if not _capture_active and not _capture_chapters_active and DisplayServer.get_name() != "headless":
+	if not _capture_active and not _capture_chapters_active and not _capture_showcase_active and DisplayServer.get_name() != "headless":
 		GameState.save_game()
-	if hud == null or _capture_active or _capture_chapters_active:
+	if hud == null or _capture_active or _capture_chapters_active or _capture_showcase_active:
 		return
 	var ch_num: int = int(reward_summary.get("chapter_num", 1))
 	var next_ch: int = int(reward_summary.get("next_chapter", 0))
@@ -364,7 +368,7 @@ func _handle_contextual_interact() -> void:
 				enter_town()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _capture_active or _capture_chapters_active:
+	if _capture_active or _capture_chapters_active or _capture_showcase_active:
 		return
 	if event.is_action_pressed("toggle_panel"):
 		hud.toggle_main_panel()
@@ -397,6 +401,10 @@ func _parse_capture_args() -> void:
 		elif args[i] == "--capture-chapters" and i + 1 < args.size():
 			_capture_chapters_dir = args[i + 1]
 			_capture_chapters_active = true
+			return
+		elif args[i] == "--capture-showcase" and i + 1 < args.size():
+			_capture_showcase_dir = args[i + 1]
+			_capture_showcase_active = true
 			return
 
 func _wait_frames(count: int) -> void:
@@ -482,4 +490,54 @@ func _run_capture_chapters_sequence() -> void:
 	hud.open_panel_tab(0)
 	hud._notice_panel.visible = false
 	await _save_shot(_capture_chapters_dir, "campaign_ui_panel.png", 4)
+	get_tree().quit(0)
+
+func _run_capture_showcase_sequence() -> void:
+	DirAccess.make_dir_recursive_absolute(_capture_showcase_dir)
+	await _wait_frames(8)
+	hud._notice_panel.visible = false
+	hud.refresh_hud()
+
+	# 1. Hero front 3/4 closeup (face, Hanfu robe, hair, held sword)
+	player.set_sword_flight(false)
+	player.global_position = Vector3(0.0, 0.15, 2.5)
+	player._visual_root.rotation.y = 0.0
+	orbit_camera.set_view_instant(PI - 0.35, -0.05, 3.0)
+	hud._notice_panel.visible = false
+	await _save_shot(_capture_showcase_dir, "showcase_01_hero_closeup.png", 6)
+
+	# 2. NPCs courtyard plaza lineup close-up
+	player.global_position = Vector3(-1.5, 0.15, -3.5)
+	player._visual_root.rotation.y = 0.35
+	orbit_camera.set_view_instant(0.12, -0.14, 10.5)
+	hud._notice_panel.visible = false
+	await _save_shot(_capture_showcase_dir, "showcase_02_npcs_plaza.png", 6)
+
+	# 3. Grand elevated 3/4 architecture view: Paifang + Main Palace + Forge & Library Side Halls
+	player.global_position = Vector3(0.0, 0.15, 1.5)
+	player._visual_root.rotation.y = 0.0
+	orbit_camera.set_view_instant(0.45, -0.28, 22.0)
+	hud._notice_panel.visible = false
+	await _save_shot(_capture_showcase_dir, "showcase_03_palace_paifang.png", 6)
+
+	# 4. Boss Dragon & Regular Enemies closeup in Trial Arena
+	combat_system.configure_for_town()
+	player.global_position = Vector3(0.0, 0.15, 70.0)
+	player._visual_root.rotation.y = PI
+	var boss: EnemyActor = combat_system.summon_boss()
+	if boss != null:
+		boss.global_position = Vector3(0.0, 0.0, 82.0)
+		boss.look_at(Vector3(0.0, 0.0, 62.0), Vector3.UP)
+	var e1: EnemyActor = combat_system.spawn_enemy("ink_wraith", Vector3(-5.2, 0.0, 79.0))
+	var e2: EnemyActor = combat_system.spawn_enemy("spirit_wolf", Vector3(-2.6, 0.0, 78.2))
+	var e3: EnemyActor = combat_system.spawn_enemy("thunder_guardian", Vector3(4.8, 0.0, 78.8))
+	for en: EnemyActor in [e1, e2, e3]:
+		if en != null:
+			en.look_at(Vector3(0.0, 0.0, 62.0), Vector3.UP)
+	player.visible = false
+	orbit_camera.set_view_instant(PI, -0.10, 10.5)
+	hud._notice_panel.visible = false
+	await _save_shot(_capture_showcase_dir, "showcase_04_dragon_and_enemies.png", 6)
+	player.visible = true
+
 	get_tree().quit(0)

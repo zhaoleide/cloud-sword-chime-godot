@@ -22,6 +22,7 @@ const NPC_PLAZA_LAYOUT: Dictionary = {
 }
 
 var _time: float = 0.0
+var _npc_streamers: Array[Node3D] = []
 
 func _ready() -> void:
 	build_world()
@@ -32,13 +33,18 @@ func _process(delta: float) -> void:
 		spirit_array_ring.rotation.y += delta * 0.42
 	if boss_altar_ring != null:
 		boss_altar_ring.rotation.y -= delta * 0.30
-	# Gentle NPC breathing bob
+	# Gentle NPC breathing bob & silk streamer sway
 	var idx: int = 0
 	for n_id: Variant in npc_nodes.keys():
 		var node: Node3D = npc_nodes[n_id] as Node3D
 		if node != null:
 			node.position.y = sin(_time * 1.9 + float(idx) * 1.3) * 0.04
 		idx += 1
+	for si: int in range(_npc_streamers.size()):
+		var st: Node3D = _npc_streamers[si]
+		if st != null and is_instance_valid(st):
+			st.rotation.z = sin(_time * 1.6 + float(si) * 0.9) * 0.06
+			st.rotation.x = cos(_time * 1.2 + float(si) * 1.3) * 0.05
 
 func build_world() -> void:
 	_build_ground_and_ocean()
@@ -100,6 +106,7 @@ func _build_town_architecture() -> void:
 	var custom_palace: Node3D = AssetSlots.try_load_slot("architecture/main_palace", 11.5)
 	if custom_palace != null:
 		town_palace_node = custom_palace
+		NprRigFactory.add_collider_box(town_palace_node, Vector3(23.0, 9.5, 12.5), Vector3(0.0, 4.75, 0.0))
 	else:
 		town_palace_node = NprRigFactory.build_palace_structure(
 			22.0, 11.5, 6.2, Color("#186a6b"), Color("#ece7d9"), Color("#aa3529"), "云深仙殿", true
@@ -108,17 +115,25 @@ func _build_town_architecture() -> void:
 	add_child(town_palace_node)
 	radar_landmarks.append({"pos": Vector2(0.0, -39.0), "color": Color("#e5b84b"), "label": "仙殿"})
 
-	# Twin flanking side halls
-	var forge_hall: Node3D = NprRigFactory.build_palace_structure(
-		11.0, 8.2, 4.4, Color("#783a28"), Color("#e8dfd1"), Color("#8e3425"), "百炼阁", false
-	)
+	# Twin flanking side halls (custom GLB slots with solid colliders)
+	var forge_hall: Node3D = AssetSlots.try_load_slot("architecture/side_hall_forge", 8.2)
+	if forge_hall != null:
+		NprRigFactory.add_collider_box(forge_hall, Vector3(12.2, 7.5, 9.0), Vector3(0.0, 3.75, 0.0))
+	else:
+		forge_hall = NprRigFactory.build_palace_structure(
+			11.0, 8.2, 4.4, Color("#783a28"), Color("#e8dfd1"), Color("#8e3425"), "百炼阁", false
+		)
 	forge_hall.position = Vector3(-20.0, 0.0, -18.0)
 	forge_hall.rotation_degrees = Vector3(0.0, 68.0, 0.0)
 	add_child(forge_hall)
 
-	var library_hall: Node3D = NprRigFactory.build_palace_structure(
-		11.0, 8.2, 4.4, Color("#24587e"), Color("#e8ecf0"), Color("#8e3425"), "藏经阁", false
-	)
+	var library_hall: Node3D = AssetSlots.try_load_slot("architecture/side_hall_library", 8.2)
+	if library_hall != null:
+		NprRigFactory.add_collider_box(library_hall, Vector3(12.2, 7.5, 9.0), Vector3(0.0, 3.75, 0.0))
+	else:
+		library_hall = NprRigFactory.build_palace_structure(
+			11.0, 8.2, 4.4, Color("#24587e"), Color("#e8ecf0"), Color("#8e3425"), "藏经阁", false
+		)
 	library_hall.position = Vector3(19.5, 0.0, -24.0)
 	library_hall.rotation_degrees = Vector3(0.0, -68.0, 0.0)
 	add_child(library_hall)
@@ -127,6 +142,8 @@ func _build_town_architecture() -> void:
 	var custom_gate: Node3D = AssetSlots.try_load_slot("architecture/paifang", 7.2)
 	if custom_gate != null:
 		paifang_node = custom_gate
+		for px: float in [-4.8, -2.5, 2.5, 4.8]:
+			NprRigFactory.add_collider_box(paifang_node, Vector3(0.95, 5.6, 0.95), Vector3(px, 2.8, 0.0))
 	else:
 		paifang_node = NprRigFactory.build_paifang_gate("云深山门")
 	paifang_node.position = Vector3(0.0, 0.0, -11.5)
@@ -265,6 +282,7 @@ func _build_scenic_karst_ring() -> void:
 func _spawn_npcs() -> void:
 	npc_nodes.clear()
 	npc_metas.clear()
+	_npc_streamers.clear()
 	for npc: Dictionary in GameState.npcs:
 		var n_id: String = str(npc.get("id", "elder_xuanji"))
 		var n_name: String = str(npc.get("name", "仙镇修士"))
@@ -278,6 +296,9 @@ func _spawn_npcs() -> void:
 		var custom_npc: Node3D = AssetSlots.try_load_slot("npcs/" + n_id, 1.80)
 		if custom_npc != null:
 			holder.add_child(custom_npc)
+			var st_n: Node3D = custom_npc.find_child("Streamers", true, false) as Node3D
+			if st_n != null:
+				_npc_streamers.append(st_n)
 		else:
 			var rig: Dictionary = NprRigFactory.build_humanoid_rig(robe_col, trim_col, Color("#242930"), false, 0)
 			holder.add_child(rig["root"] as Node3D)

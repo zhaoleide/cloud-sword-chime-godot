@@ -34,6 +34,7 @@ var _treasure_cd: float = 0.0
 var _visual_root: Node3D = null
 var _rig: Dictionary = {}
 var _is_custom_model: bool = false
+var _body_rest_y: float = 0.0
 
 func _ready() -> void:
 	var col: CollisionShape3D = CollisionShape3D.new()
@@ -47,6 +48,41 @@ func _ready() -> void:
 	_rebuild_visuals()
 	GameState.realm_ascended.connect(_on_realm_ascended)
 
+func _build_aura_ring_node(realm_tier: int) -> Node3D:
+	var aura_ring: Node3D = Node3D.new()
+	aura_ring.position = Vector3(0.0, 1.38, 0.34)
+	var halo_mi: MeshInstance3D = MeshInstance3D.new()
+	var torus: TorusMesh = TorusMesh.new()
+	torus.inner_radius = 0.52
+	torus.outer_radius = 0.58
+	torus.rings = 28
+	torus.ring_segments = 12
+	halo_mi.mesh = torus
+	halo_mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	var halo_col: Color = Color("#72f0e0") if realm_tier < 2 else Color("#ffd464")
+	halo_mi.material_override = NprRigFactory.make_toon_mat(halo_col, 0, 1.0, false, halo_col, 0.8, halo_col, 0.95 + float(realm_tier) * 0.25)
+	aura_ring.add_child(halo_mi)
+	for i: int in range(3):
+		var ang: float = float(i) * TAU / 3.0
+		var gem: MeshInstance3D = NprRigFactory.add_box(aura_ring, Vector3(0.06, 0.28, 0.02), Vector3(cos(ang) * 0.68, sin(ang) * 0.68, 0.0), halo_mi.material_override)
+		gem.rotation_degrees = Vector3(0.0, 0.0, rad_to_deg(ang))
+	aura_ring.scale = Vector3.ONE * (0.72 + float(realm_tier) * 0.12)
+	return aura_ring
+
+func _build_custom_fly_sword() -> Node3D:
+	var pivot: Node3D = Node3D.new()
+	pivot.name = "FlySwordPivot"
+	pivot.position = Vector3(0.0, 0.08, 0.0)
+	pivot.visible = is_flying
+	var sw: Node3D = AssetSlots.try_load_slot("player/sword", 1.25)
+	if sw == null:
+		sw = NprRigFactory.build_sword_mesh(Color("#80f2e4"), Color("#e8bc54"))
+	sw.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	sw.position = Vector3(0.0, 0.0, 0.65)
+	sw.scale = Vector3.ONE * 1.55
+	pivot.add_child(sw)
+	return pivot
+
 func _rebuild_visuals() -> void:
 	if _visual_root != null:
 		_visual_root.queue_free()
@@ -58,8 +94,62 @@ func _rebuild_visuals() -> void:
 		_is_custom_model = true
 		_rig = {}
 		add_child(_visual_root)
+		var body_n: Node3D = _visual_root.find_child("Body", true, false) as Node3D
+		if body_n != null:
+			_rig["body"] = body_n
+			_body_rest_y = body_n.position.y
+		var head_n: Node3D = _visual_root.find_child("Head", true, false) as Node3D
+		if head_n != null:
+			_rig["head"] = head_n
+		var hair_n: Node3D = _visual_root.find_child("HairTail", true, false) as Node3D
+		if hair_n != null:
+			_rig["hair_tail"] = hair_n
+		var st_n: Node3D = _visual_root.find_child("Streamers", true, false) as Node3D
+		if st_n != null:
+			_rig["streamers"] = st_n
+		var arm_l: Node3D = _visual_root.find_child("ArmL", true, false) as Node3D
+		if arm_l != null:
+			_rig["left_arm"] = arm_l
+		var arm_r: Node3D = _visual_root.find_child("ArmR", true, false) as Node3D
+		if arm_r != null:
+			_rig["right_arm"] = arm_r
+		var leg_l: Node3D = _visual_root.find_child("LegL", true, false) as Node3D
+		if leg_l != null:
+			_rig["left_leg"] = leg_l
+		var leg_r: Node3D = _visual_root.find_child("LegR", true, false) as Node3D
+		if leg_r != null:
+			_rig["right_leg"] = leg_r
+		# Mount sword at WeaponSocket (fallback ArmR)
+		var w_socket: Node3D = _visual_root.find_child("WeaponSocket", true, false) as Node3D
+		var mount_parent: Node3D = w_socket if w_socket != null else arm_r
+		if mount_parent != null:
+			var held_sword: Node3D = AssetSlots.try_load_slot("player/sword", 1.25)
+			if held_sword == null:
+				held_sword = NprRigFactory.build_sword_mesh(Color("#80f2e4"), Color("#e8bc54"))
+			if w_socket != null:
+				held_sword.position = Vector3(0.06, -0.10, -0.06)
+			else:
+				held_sword.position = Vector3(0.06, -0.40, -0.10)
+			held_sword.rotation_degrees = Vector3(-52.0, 0.0, -14.0)
+			mount_parent.add_child(held_sword)
+		# Attach flying sword & realm aura ring
+		var fly_sw: Node3D = _build_custom_fly_sword()
+		_visual_root.add_child(fly_sw)
+		_rig["fly_sword"] = fly_sw
+		var aura: Node3D = _build_aura_ring_node(tier)
+		if body_n != null:
+			body_n.add_child(aura)
+		else:
+			_visual_root.add_child(aura)
+		_rig["aura_ring"] = aura
+		# Auto-play idle AnimationPlayer if external VRoid/GLB has one and no custom named Body
+		if body_n == null:
+			var anim_p: AnimationPlayer = _visual_root.find_child("AnimationPlayer", true, false) as AnimationPlayer
+			if anim_p != null and anim_p.has_animation("Idle"):
+				anim_p.play("Idle")
 	else:
 		_is_custom_model = false
+		_body_rest_y = 0.0
 		_rig = NprRigFactory.build_humanoid_rig(
 			Color("#f2f4f0"),
 			Color("#27807c") if tier < 2 else Color("#d9a93c"),
@@ -97,10 +187,9 @@ func set_sword_flight(enable: bool) -> void:
 	if is_flying and position.y < 1.8:
 		position.y = 2.6
 		velocity.y = 0.0
-	if not _is_custom_model:
-		var fs: Node3D = _rig.get("fly_sword") as Node3D
-		if fs != null:
-			fs.visible = is_flying
+	var fs: Node3D = _rig.get("fly_sword") as Node3D
+	if fs != null:
+		fs.visible = is_flying
 	flight_changed.emit(is_flying)
 	GameState.notice_requested.emit("御剑乘风起" if is_flying else "收剑落云端")
 
@@ -245,7 +334,7 @@ func _compute_world_move(inp: Vector2) -> Vector3:
 	return v.normalized()
 
 func _animate_rig(delta: float, horiz_speed: float) -> void:
-	if _is_custom_model or _rig.is_empty():
+	if _rig.is_empty():
 		return
 	var body: Node3D = _rig.get("body") as Node3D
 	var l_arm: Node3D = _rig.get("left_arm") as Node3D
@@ -253,6 +342,8 @@ func _animate_rig(delta: float, horiz_speed: float) -> void:
 	var l_leg: Node3D = _rig.get("left_leg") as Node3D
 	var r_leg: Node3D = _rig.get("right_leg") as Node3D
 	var aura: Node3D = _rig.get("aura_ring") as Node3D
+	var hair_tail: Node3D = _rig.get("hair_tail") as Node3D
+	var streamers: Node3D = _rig.get("streamers") as Node3D
 
 	if aura != null:
 		aura.rotation.z += delta * (0.9 if is_flying else 0.45)
@@ -260,7 +351,7 @@ func _animate_rig(delta: float, horiz_speed: float) -> void:
 	if is_flying:
 		_walk_time += delta * 2.8
 		if body != null:
-			body.position.y = sin(_walk_time) * 0.06
+			body.position.y = _body_rest_y + sin(_walk_time) * 0.06
 			body.rotation.x = deg_to_rad(minf(18.0, horiz_speed * 0.9))
 		if l_leg != null:
 			l_leg.rotation.x = deg_to_rad(14.0)
@@ -271,7 +362,7 @@ func _animate_rig(delta: float, horiz_speed: float) -> void:
 		_walk_time += delta * (10.5 if moving else 2.2)
 		var swing: float = sin(_walk_time) * (0.55 if moving else 0.04)
 		if body != null:
-			body.position.y = absf(sin(_walk_time)) * (0.06 if moving else 0.015)
+			body.position.y = _body_rest_y + absf(sin(_walk_time)) * (0.06 if moving else 0.015)
 			body.rotation.x = deg_to_rad(minf(10.0, horiz_speed * 0.7))
 		if l_leg != null:
 			l_leg.rotation.x = swing
@@ -279,6 +370,14 @@ func _animate_rig(delta: float, horiz_speed: float) -> void:
 			r_leg.rotation.x = -swing
 		if l_arm != null:
 			l_arm.rotation.x = -swing * 0.65
+
+	if hair_tail != null:
+		var wind: float = clampf(horiz_speed * 0.045, 0.0, 0.42)
+		hair_tail.rotation.x = wind + sin(_walk_time * 0.9) * (0.08 if is_flying else 0.04)
+	if streamers != null:
+		var sw_wind: float = clampf(horiz_speed * 0.055, 0.0, 0.50)
+		streamers.rotation.x = sw_wind + sin(_walk_time * 1.1 + 0.7) * 0.08
+		streamers.rotation.z = cos(_walk_time * 0.8) * 0.05
 
 	if r_arm != null:
 		if _slash_anim > 0.0:

@@ -33,6 +33,9 @@ var arena_z_min: float = 38.0
 var arena_z_max: float = 108.0
 
 var _visual: Node3D = null
+var _visual_is_custom: bool = false
+var _visual_halo: Node3D = null
+var _visual_arms: Array[Node3D] = []
 var _hp_bar_fill: MeshInstance3D = null
 var _time: float = 0.0
 var _boss_ring: MeshInstance3D = null
@@ -122,9 +125,18 @@ func setup(enemy_kind: String, spawn_pos: Vector3, level_scale: float = 1.0) -> 
 	hp = max_hp
 
 	var custom: Node3D = AssetSlots.try_load_slot("enemies/" + kind, target_h)
+	_visual_arms.clear()
+	_visual_halo = null
 	if custom != null:
 		_visual = custom
+		_visual_is_custom = true
+		_visual_halo = custom.find_child("Halo", true, false) as Node3D
+		for nm: String in ["ArmL", "ArmR", "ArmL2", "ArmR2"]:
+			var an: Node3D = custom.find_child(nm, true, false) as Node3D
+			if an != null:
+				_visual_arms.append(an)
 	else:
+		_visual_is_custom = false
 		_visual = NprRigFactory.build_monster_rig(kind, _base_scale)
 	add_child(_visual)
 
@@ -195,12 +207,19 @@ func tick_ai(delta: float, player_pos: Vector3, player_flying: bool) -> int:
 
 	if _visual != null:
 		_visual.position.y = sin(_time * (2.6 if is_boss else 3.4)) * (0.18 if is_boss else 0.08)
-		var base_s: float = _base_scale if _visual.get_parent() == self else 1.0
+		var base_s: float = 1.0 if _visual_is_custom else _base_scale
 		if flash_timer > 0.0:
 			flash_timer -= delta
 			_visual.scale = Vector3.ONE * (base_s * (1.08 if is_boss else 1.10))
 		else:
 			_visual.scale = Vector3.ONE * base_s
+	if _visual_halo != null:
+		_visual_halo.rotation.z += delta * ((1.8 if boss_phase == 2 else 0.85) if is_boss else 1.15)
+	for ai: int in range(_visual_arms.size()):
+		var arm: Node3D = _visual_arms[ai]
+		if arm != null:
+			var sgn: float = -1.0 if (ai % 2 == 0) else 1.0
+			arm.rotation.x = sin(_time * 2.4 + float(ai) * 1.1) * 0.16 * sgn
 	if _boss_ring != null:
 		_boss_ring.rotation.y += delta * (2.4 if boss_phase == 2 else 1.4)
 
