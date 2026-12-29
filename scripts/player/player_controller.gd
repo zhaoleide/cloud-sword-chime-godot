@@ -3,6 +3,7 @@ extends CharacterBody3D
 
 signal attack_triggered(combo_step: int, origin: Vector3, forward_dir: Vector3)
 signal skill_triggered(skill_idx: int, origin: Vector3, forward_dir: Vector3)
+signal treasure_triggered(origin: Vector3, forward_dir: Vector3)
 signal flight_changed(is_flying: bool)
 
 const MOVE_SPEED: float = 9.2
@@ -11,9 +12,14 @@ const JUMP_VELOCITY: float = 8.4
 const GRAVITY: float = 22.0
 
 var orbit_camera: OrbitCamera = null
+var bounds_provider: Node3D = null
 var is_flying: bool = false
 var input_blocked: bool = false
 var combo_step: int = 0
+var speed_buff_mult: float = 1.0
+var stage_speed_bonus: float = 0.0
+var cd_reduction_mult: float = 1.0
+
 var _combo_reset_timer: float = 0.0
 var _attack_cd: float = 0.0
 var _dodge_cd: float = 0.0
@@ -23,6 +29,7 @@ var _jumps_left: int = 2
 var _walk_time: float = 0.0
 var _slash_anim: float = 0.0
 var _skill_cds: Array[float] = [0.0, 0.0, 0.0]
+var _treasure_cd: float = 0.0
 
 var _visual_root: Node3D = null
 var _rig: Dictionary = {}
@@ -77,6 +84,12 @@ func get_skill_cooldown(idx: int) -> float:
 		return 0.0
 	return maxf(0.0, _skill_cds[idx])
 
+func get_treasure_cooldown() -> float:
+	return maxf(0.0, _treasure_cd)
+
+func reset_dodge_cd() -> void:
+	_dodge_cd = 0.0
+
 func set_sword_flight(enable: bool) -> void:
 	if is_flying == enable:
 		return
@@ -118,9 +131,21 @@ func trigger_skill(skill_idx: int) -> bool:
 	if not GameState.spend_spirit(costs[arr_i]):
 		GameState.notice_requested.emit("灵力不足，片刻调息再战")
 		return false
-	_skill_cds[arr_i] = cds[arr_i]
+	var cd_mult: float = clampf((1.0 - GameState.get_treasure_cd_cut()) * cd_reduction_mult, 0.45, 1.0)
+	_skill_cds[arr_i] = cds[arr_i] * cd_mult
 	_slash_anim = 0.34
 	skill_triggered.emit(skill_idx, global_position + Vector3(0.0, 1.1, 0.0), get_forward_dir())
+	return true
+
+func trigger_treasure_skill() -> bool:
+	if _treasure_cd > 0.0:
+		return false
+	var eq_t: Dictionary = GameState.get_equipped_treasure()
+	var base_cd: float = float(eq_t.get("cd", 16.0))
+	var cd_mult: float = clampf((1.0 - GameState.get_treasure_cd_cut()) * cd_reduction_mult, 0.45, 1.0)
+	_treasure_cd = base_cd * cd_mult
+	_slash_anim = 0.38
+	treasure_triggered.emit(global_position + Vector3(0.0, 1.1, 0.0), get_forward_dir())
 	return true
 
 func _physics_process(delta: float) -> void:
@@ -129,6 +154,7 @@ func _physics_process(delta: float) -> void:
 	_dodge_cd = maxf(0.0, _dodge_cd - delta)
 	_combo_reset_timer = maxf(0.0, _combo_reset_timer - delta)
 	_slash_anim = maxf(0.0, _slash_anim - delta)
+	_treasure_cd = maxf(0.0, _treasure_cd - delta)
 	if _combo_reset_timer <= 0.0:
 		combo_step = 0
 	for i: int in range(_skill_cds.size()):
@@ -147,6 +173,8 @@ func _physics_process(delta: float) -> void:
 			trigger_skill(2)
 		if Input.is_action_just_pressed("skill_3"):
 			trigger_skill(3)
+		if Input.is_action_just_pressed("treasure_skill"):
+			trigger_treasure_skill()
 		if Input.is_action_just_pressed("dodge") and _dodge_cd <= 0.0:
 			_dodge_cd = 1.05
 			_dodge_timer = 0.19
@@ -155,7 +183,8 @@ func _physics_process(delta: float) -> void:
 				_dodge_dir = get_forward_dir()
 
 	var world_dir: Vector3 = _compute_world_move(move_input)
-	var spd: float = FLIGHT_SPEED if is_flying else MOVE_SPEED
+	var base_spd: float = FLIGHT_SPEED if is_flying else MOVE_SPEED
+	var spd: float = base_spd * speed_buff_mult * (1.0 + stage_speed_bonus)
 
 	if _dodge_timer > 0.0:
 		_dodge_timer -= delta
@@ -188,16 +217,16 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
-	# Keep player inside scenic world bounds (allow flying over coastal bay & pier!)
-	var max_x: float = 92.0 if is_flying else 70.0
-	if position.x > 28.0 and not is_flying:
-		# On pier strip allow walking out cleanly
-		if position.z < -11.5 or position.z > 3.5:
-			position.x = minf(position.x, 28.5)
-	position.x = clampf(position.x, -86.0, max_x)
-	position.z = clampf(position.z, -66.0, 112.0)
+	if bounds_provider != null and is_instance_valid(bounds_provider) and bounds_provider.has_method("clamp_player_pos"):
+		position = bounds_provider.call("clamp_player_pos", position, is_flying) as Vector3
+	else:
+		var max_x: float = 92.0 if is_flying else 70.0
+		if position.x > 28.0 and not is_flying:
+			if position.z < -11.5 or position.z > 3.5:
+				position.x = minf(position.x, 28.5)
+		position.x = clampf(position.x, -86.0, max_x)
+		position.z = clampf(position.z, -66.0, 112.0)
 
-	# Smoothly orient visual facing toward movement
 	if world_dir.length_squared() > 0.02 and _visual_root != null:
 		var desired_yaw: float = atan2(-world_dir.x, -world_dir.z)
 		_visual_root.rotation.y = lerp_angle(_visual_root.rotation.y, desired_yaw, 1.0 - exp(-12.0 * delta))
