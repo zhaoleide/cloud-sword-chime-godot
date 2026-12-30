@@ -21,6 +21,10 @@ var _target: Node3D = null
 var _spring: SpringArm3D = null
 var _cam: Camera3D = null
 var _orbit_dragging: bool = false
+var _intro_timer: float = 0.0
+var _intro_target: Node3D = null
+var _saved_fov: float = 54.0
+var _saved_dist: float = 7.6
 
 func _ready() -> void:
 	_spring = SpringArm3D.new()
@@ -54,6 +58,15 @@ func add_shake(amp: float = 0.22, dur: float = 0.20) -> void:
 	shake_amp = maxf(shake_amp, amp)
 	shake_timer = maxf(shake_timer, dur)
 
+func trigger_boss_intro(boss_node: Node3D, dur: float = 1.55) -> void:
+	if boss_node == null or not is_instance_valid(boss_node):
+		return
+	if _intro_timer <= 0.0:
+		_saved_fov = _cam.fov if _cam != null else 54.0
+		_saved_dist = target_distance
+	_intro_target = boss_node
+	_intro_timer = maxf(_intro_timer, dur)
+
 func cycle_preset() -> Dictionary:
 	GameState.camera_preset_index = (GameState.camera_preset_index + 1) % GameState.CAMERA_PRESETS.size()
 	var preset: Dictionary = apply_preset(GameState.camera_preset_index, false)
@@ -66,8 +79,10 @@ func apply_preset(idx: int, instant: bool = false) -> Dictionary:
 	target_pitch = float(preset.get("pitch", -0.32))
 	target_distance = float(preset.get("dist", 7.6))
 	height_offset = float(preset.get("height", 2.15))
+	_saved_fov = float(preset.get("fov", 54.0))
+	_saved_dist = target_distance
 	if _cam != null:
-		_cam.fov = float(preset.get("fov", 54.0))
+		_cam.fov = _saved_fov
 	if instant:
 		pitch = target_pitch
 		distance = target_distance
@@ -77,6 +92,10 @@ func apply_preset(idx: int, instant: bool = false) -> Dictionary:
 	return preset
 
 func set_view_instant(new_yaw: float, new_pitch: float, new_dist: float) -> void:
+	_intro_timer = 0.0
+	_intro_target = null
+	if _cam != null:
+		_cam.fov = _saved_fov
 	yaw = new_yaw
 	pitch = new_pitch
 	target_pitch = new_pitch
@@ -116,7 +135,23 @@ func _process(delta: float) -> void:
 		if Input.is_action_pressed("orbit_right"):
 			yaw -= delta * 1.85 * s
 
-	if lock_target != null and is_instance_valid(lock_target) and not _orbit_dragging and _target != null:
+	var intro_active: bool = false
+	if _intro_timer > 0.0:
+		_intro_timer = maxf(0.0, _intro_timer - delta)
+		if _intro_target != null and is_instance_valid(_intro_target) and not _orbit_dragging and _target != null:
+			intro_active = true
+			var to_b: Vector3 = _intro_target.global_position - _target.global_position
+			to_b.y = 0.0
+			if to_b.length_squared() > 0.36:
+				yaw = lerp_angle(yaw, atan2(-to_b.x, -to_b.z), 1.0 - exp(-5.0 * delta))
+			if _cam != null:
+				_cam.fov = lerpf(_cam.fov, 44.0, 1.0 - exp(-5.5 * delta))
+		if _intro_timer <= 0.0:
+			_intro_target = null
+	elif _cam != null and absf(_cam.fov - _saved_fov) > 0.05:
+		_cam.fov = lerpf(_cam.fov, _saved_fov, 1.0 - exp(-4.8 * delta))
+
+	if not intro_active and lock_target != null and is_instance_valid(lock_target) and not _orbit_dragging and _target != null:
 		var to_t: Vector3 = lock_target.global_position - _target.global_position
 		to_t.y = 0.0
 		if to_t.length_squared() > 0.36:

@@ -17,6 +17,22 @@ var radar_landmarks: Array[Dictionary] = []
 var _spin_nodes: Array[Node3D] = []
 var _boss_bell_label: Label3D = null
 var _time: float = 0.0
+var ambient_particles: GPUParticles3D = null
+var weather_kind: String = "mortal_motes"
+
+func _resolve_weather_kind(scenery_key: String, world_id: String) -> String:
+	match scenery_key:
+		"bamboo":
+			return "bamboo_leaves"
+		"frost":
+			return "immortal_snow"
+		"lotus_pavilion", "jade_palace":
+			return "immortal_petals"
+	if world_id == "demon":
+		return "demon_embers"
+	if world_id == "divine":
+		return "divine_stars"
+	return "mortal_motes"
 
 func set_boss_active(active: bool) -> void:
 	if _boss_bell_label != null and is_instance_valid(_boss_bell_label):
@@ -52,6 +68,10 @@ func build_stage(target_stage_id: String, title_override: String = "") -> void:
 	_build_interactive_props(accent_col)
 	_build_mechanic_zones(accent_col)
 	_refresh_radar_landmarks()
+	weather_kind = _resolve_weather_kind(scenery_key, world_id)
+	ambient_particles = NprRigFactory.build_ambient_weather_particles(weather_kind, Vector3(68.0, 18.0, 68.0))
+	ambient_particles.position = Vector3(0.0, 9.0, 0.0)
+	add_child(ambient_particles)
 
 func _build_sea_plane(cfg: Dictionary) -> void:
 	var sea_mi: MeshInstance3D = MeshInstance3D.new()
@@ -68,6 +88,7 @@ func _build_sea_plane(cfg: Dictionary) -> void:
 	w_mat.set_shader_parameter("foam_color", Color(str(cfg.get("tint_cloud", "#D8ECEC"))))
 	w_mat.set_shader_parameter("shore_edge_x", 56.0)
 	sea_mi.material_override = w_mat
+	sea_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(sea_mi)
 
 func _build_arena_deck(ground_col: Color, sec_col: Color, accent_col: Color, rim_style: int) -> void:
@@ -112,13 +133,10 @@ func _build_arena_deck(ground_col: Color, sec_col: Color, accent_col: Color, rim
 
 	# Glowing ring around central plaza
 	var center_ring: MeshInstance3D = MeshInstance3D.new()
-	var tm: TorusMesh = TorusMesh.new()
-	tm.inner_radius = 9.2
-	tm.outer_radius = 9.8
-	tm.rings = 32
-	center_ring.mesh = tm
+	center_ring.mesh = NprRigFactory.get_torus_mesh(9.2, 9.8, 32, 12)
 	center_ring.position = Vector3(0.0, 0.14, 0.0)
 	center_ring.material_override = NprRigFactory.make_toon_mat(accent_col, 0, 1.0, false, accent_col.lightened(0.4), 1.0, accent_col, 1.2)
+	center_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(center_ring)
 	_spin_nodes.append(center_ring)
 
@@ -205,7 +223,8 @@ func _build_biome_scenery(scenery_key: String, sec_col: Color, accent_col: Color
 	var cloud_mat: ShaderMaterial = NprRigFactory.make_toon_mat(Color(str(stage_cfg.get("tint_cloud", "#F0F4F0"))), 0, 1.0, false, Color.WHITE, 0.45)
 	for c: int in range(6):
 		var ca: float = float(c) * TAU / 6.0
-		NprRigFactory.add_sphere(self, 9.0, Vector3(cos(ca) * 96.0, 44.0 + float(c % 2) * 8.0, sin(ca) * 96.0), cloud_mat, Vector3(2.3, 0.42, 1.25))
+		var c_mi: MeshInstance3D = NprRigFactory.add_sphere(self, 9.0, Vector3(cos(ca) * 96.0, 44.0 + float(c % 2) * 8.0, sin(ca) * 96.0), cloud_mat, Vector3(2.3, 0.42, 1.25))
+		c_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _build_landmarks(accent_col: Color, title_override: String) -> void:
 	var boss_name: String = str(stage_cfg.get("boss_name", "守关首领"))
@@ -214,12 +233,10 @@ func _build_landmarks(accent_col: Color, title_override: String) -> void:
 	add_child(altar)
 	_boss_bell_label = altar.get_node_or_null("BellLabel") as Label3D
 	var b_ring: MeshInstance3D = MeshInstance3D.new()
-	var tm: TorusMesh = TorusMesh.new()
-	tm.inner_radius = 8.4
-	tm.outer_radius = 9.0
-	b_ring.mesh = tm
+	b_ring.mesh = NprRigFactory.get_torus_mesh(8.4, 9.0, 32, 12)
 	b_ring.position = Vector3(boss_altar_pos.x, 0.16, boss_altar_pos.z)
 	b_ring.material_override = NprRigFactory.make_toon_mat(accent_col, 0, 1.0, false, accent_col.lightened(0.4), 1.0, accent_col, 1.45)
+	b_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(b_ring)
 	_spin_nodes.append(b_ring)
 
