@@ -38,7 +38,7 @@ func _has_toon_shader_mesh(node: Node) -> bool:
 				var mat: Material = mi.get_surface_override_material(i)
 				if mat is ShaderMaterial:
 					var sm: ShaderMaterial = mat as ShaderMaterial
-					if sm.shader != null and sm.shader.resource_path.ends_with("npr_toon_textured.gdshader"):
+					if sm.shader != null and (sm.shader.resource_path.ends_with("npr_toon_textured.gdshader") or sm.shader.resource_path.ends_with("npr_toon_textured_cull.gdshader")):
 						return true
 	for child: Node in node.get_children():
 		if _has_toon_shader_mesh(child):

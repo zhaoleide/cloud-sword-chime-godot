@@ -14,6 +14,7 @@ signal return_to_town_requested
 signal secret_realm_settle_requested
 signal treasure_clicked
 signal lock_on_clicked
+signal consumable_clicked(cid: String)
 signal settings_changed
 signal return_to_title_requested
 
@@ -48,6 +49,12 @@ var _boss_poise_bar: ProgressBar = null
 var _boss_poise_lbl: Label = null
 var _boss_poise_fill: StyleBoxFlat = null
 
+var _boss_intro_panel: PanelContainer = null
+var _boss_intro_title: Label = null
+var _boss_intro_sub: Label = null
+var _boss_intro_timer: float = 0.0
+var _boss_intro_max: float = 3.2
+
 var _combo_panel: PanelContainer = null
 var _combo_lbl: Label = null
 var _combo_sub_lbl: Label = null
@@ -58,6 +65,10 @@ var _notice_timer: float = 0.0
 
 var _hint_panel: PanelContainer = null
 var _hint_lbl: Label = null
+
+var _heavy_charge_panel: PanelContainer = null
+var _heavy_charge_bar: ProgressBar = null
+var _pill_dock_cards: Dictionary = {}
 
 var _dialogue_panel: PanelContainer = null
 var _dlg_name_lbl: Label = null
@@ -78,6 +89,8 @@ var _set_slot_btns: Array[Button] = []
 var _set_quick_save_btn: Button = null
 
 var _skill_cd_lbls: Array[Label] = []
+var _heavy_cd_lbl: Label = null
+var _parry_cd_lbl: Label = null
 var _dodge_cd_lbl: Label = null
 var _lock_lbl: Label = null
 var _treasure_name_lbl: Label = null
@@ -86,6 +99,7 @@ var _dmg_layer: Control = null
 var _dmg_popups: Array[Dictionary] = []
 
 var _radar_ctrl: _MiniRadar = null
+var _radar_accum: float = 0.05
 var _fps_accum: float = 0.0
 var _fps_frames: int = 0
 var _fps_val: int = 60
@@ -151,8 +165,11 @@ func _ready() -> void:
 	_build_top_left(root)
 	_build_top_right(root)
 	_build_stage_boss_and_notice(root)
+	_build_boss_intro_banner(root)
 	_build_combo_badge(root)
 	_build_bottom_skill_bar(root)
+	_build_pill_dock(root)
+	_build_heavy_charge_bar(root)
 	_build_interact_hint(root)
 	_build_dialogue_popup(root)
 	_build_main_panel(root)
@@ -163,6 +180,7 @@ func _ready() -> void:
 	GameState.stats_changed.connect(refresh_hud)
 	GameState.quest_updated.connect(refresh_hud)
 	GameState.treasure_changed.connect(func(_id: String) -> void: refresh_hud())
+	GameState.consumables_changed.connect(refresh_hud)
 	GameState.notice_requested.connect(show_notice)
 	refresh_hud()
 
@@ -175,6 +193,7 @@ func bind_refs(p: PlayerController, w: WorldBuilder, cs: CombatSystem, cam: Orbi
 	cs.callout_triggered.connect(spawn_callout_popup)
 	cs.boss_state_changed.connect(_on_boss_state_changed)
 	cs.boss_poise_changed.connect(_on_boss_poise_changed)
+	cs.boss_intro_triggered.connect(show_boss_intro_banner)
 	cs.combo_changed.connect(_on_combo_changed)
 	cs.lock_target_changed.connect(_on_lock_target_changed)
 	cs.chapter_progress_changed.connect(_on_chapter_progress_changed)
@@ -438,6 +457,68 @@ func _build_stage_boss_and_notice(root: Control) -> void:
 	_notice_lbl.add_theme_color_override("font_color", Color("#172628"))
 	_notice_panel.add_child(_notice_lbl)
 
+func _build_boss_intro_banner(root: Control) -> void:
+	_boss_intro_panel = PanelContainer.new()
+	_boss_intro_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_boss_intro_panel.offset_left = 410
+	_boss_intro_panel.offset_right = -410
+	_boss_intro_panel.offset_top = 162
+	_boss_intro_panel.offset_bottom = 274
+	_boss_intro_panel.visible = false
+	_boss_intro_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb: StyleBoxFlat = _make_panel_style(Color(0.06, 0.08, 0.10, 0.90), Color("#e5b84b"), 10)
+	sb.border_width_top = 3
+	sb.border_width_bottom = 3
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.content_margin_top = 12
+	sb.content_margin_bottom = 12
+	_boss_intro_panel.add_theme_stylebox_override("panel", sb)
+	root.add_child(_boss_intro_panel)
+
+	var bv: VBoxContainer = VBoxContainer.new()
+	bv.alignment = BoxContainer.ALIGNMENT_CENTER
+	bv.add_theme_constant_override("separation", 4)
+	_boss_intro_panel.add_child(bv)
+
+	var seal_lbl: Label = Label.new()
+	seal_lbl.text = "「 首 领 降 临 」"
+	seal_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	seal_lbl.add_theme_font_size_override("font_size", 14)
+	seal_lbl.add_theme_color_override("font_color", Color("#ff6b52"))
+	bv.add_child(seal_lbl)
+
+	_boss_intro_title = Label.new()
+	_boss_intro_title.text = "太古浊龙"
+	_boss_intro_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_boss_intro_title.add_theme_font_size_override("font_size", 36)
+	_boss_intro_title.add_theme_color_override("font_color", Color("#ffe07a"))
+	_boss_intro_title.add_theme_color_override("font_outline_color", Color("#120d08"))
+	_boss_intro_title.add_theme_constant_override("outline_size", 6)
+	bv.add_child(_boss_intro_title)
+
+	_boss_intro_sub = Label.new()
+	_boss_intro_sub.text = ""
+	_boss_intro_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_boss_intro_sub.add_theme_font_size_override("font_size", 14)
+	_boss_intro_sub.add_theme_color_override("font_color", Color("#98f5eb"))
+	bv.add_child(_boss_intro_sub)
+
+func show_boss_intro_banner(boss_name: String, subtitle: String, accent_color: Color = Color("#e5b84b")) -> void:
+	if _boss_intro_panel == null:
+		return
+	_boss_intro_title.text = boss_name
+	_boss_intro_sub.text = subtitle
+	_boss_intro_sub.add_theme_color_override("font_color", accent_color.lightened(0.32))
+	_boss_intro_panel.modulate.a = 1.0
+	_boss_intro_panel.visible = true
+	_boss_intro_timer = _boss_intro_max
+
+func hide_boss_intro_banner() -> void:
+	_boss_intro_timer = 0.0
+	if _boss_intro_panel != null:
+		_boss_intro_panel.visible = false
+
 func _build_combo_badge(root: Control) -> void:
 	_combo_panel = PanelContainer.new()
 	_combo_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
@@ -470,14 +551,16 @@ func _build_combo_badge(root: Control) -> void:
 func _build_bottom_skill_bar(root: Control) -> void:
 	var bar_wrap: HBoxContainer = HBoxContainer.new()
 	bar_wrap.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bar_wrap.offset_top = -94
+	bar_wrap.offset_top = -90
 	bar_wrap.offset_bottom = -18
 	bar_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
-	bar_wrap.add_theme_constant_override("separation", 6)
+	bar_wrap.add_theme_constant_override("separation", 5)
 	root.add_child(bar_wrap)
 
 	var defs: Array[Array] = [
 		["J / 左键", "三段剑斩", Color("#5ee8d8"), -1],
+		["K 蓄力", "蓄力重斩", Color("#ffcf66"), -7],
+		["X / L", "剑意弹反", Color("#ffe07a"), -8],
 		["1", "万剑归宗", Color("#64f2e2"), 0],
 		["2", "业火红莲", Color("#ff7048"), 1],
 		["3", "九天引雷", Color("#a988ff"), 2],
@@ -492,12 +575,12 @@ func _build_bottom_skill_bar(root: Control) -> void:
 	for d: Array in defs:
 		var tag_idx: int = int(d[3])
 		var slot: PanelContainer = PanelContainer.new()
-		slot.custom_minimum_size = Vector2(84, 64)
+		slot.custom_minimum_size = Vector2(76, 62)
 		var slot_sb: StyleBoxFlat = _make_panel_style(Color(0.09, 0.14, 0.16, 0.90), d[2] as Color, 8)
-		slot_sb.content_margin_left = 6
-		slot_sb.content_margin_right = 6
-		slot_sb.content_margin_top = 5
-		slot_sb.content_margin_bottom = 5
+		slot_sb.content_margin_left = 4
+		slot_sb.content_margin_right = 4
+		slot_sb.content_margin_top = 4
+		slot_sb.content_margin_bottom = 4
 		slot.add_theme_stylebox_override("panel", slot_sb)
 		var sv: VBoxContainer = VBoxContainer.new()
 		sv.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -528,6 +611,10 @@ func _build_bottom_skill_bar(root: Control) -> void:
 			_treasure_cd_lbl = cd_lbl
 		elif tag_idx == -5:
 			_dodge_cd_lbl = cd_lbl
+		elif tag_idx == -7:
+			_heavy_cd_lbl = cd_lbl
+		elif tag_idx == -8:
+			_parry_cd_lbl = cd_lbl
 		elif tag_idx == -6:
 			_lock_lbl = cd_lbl
 			slot.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -536,6 +623,112 @@ func _build_bottom_skill_bar(root: Control) -> void:
 					lock_on_clicked.emit()
 			)
 		bar_wrap.add_child(slot)
+
+func _build_pill_dock(root: Control) -> void:
+	var dock: HBoxContainer = HBoxContainer.new()
+	dock.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	dock.offset_left = 18
+	dock.offset_right = 276
+	dock.offset_top = -90
+	dock.offset_bottom = -18
+	dock.add_theme_constant_override("separation", 6)
+	root.add_child(dock)
+
+	_pill_dock_cards.clear()
+	for cid: String in ["heal_pill", "spirit_pill", "ward_talisman"]:
+		var spec: Dictionary = GameState.CONSUMABLE_SPECS[cid] as Dictionary
+		var pcol: Color = Color(str(spec.get("color", "#4ce8a8")))
+		var card: PanelContainer = PanelContainer.new()
+		card.custom_minimum_size = Vector2(78, 62)
+		var csb: StyleBoxFlat = _make_panel_style(Color(0.08, 0.14, 0.15, 0.90), pcol, 8)
+		csb.content_margin_left = 5
+		csb.content_margin_right = 5
+		csb.content_margin_top = 4
+		csb.content_margin_bottom = 4
+		card.add_theme_stylebox_override("panel", csb)
+		card.mouse_filter = Control.MOUSE_FILTER_STOP
+		var cap_cid: String = cid
+		card.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+				consumable_clicked.emit(cap_cid)
+		)
+		var cv: VBoxContainer = VBoxContainer.new()
+		cv.alignment = BoxContainer.ALIGNMENT_CENTER
+		cv.add_theme_constant_override("separation", 1)
+		card.add_child(cv)
+
+		var hk_lbl: Label = Label.new()
+		hk_lbl.text = str(spec.get("hotkey", ""))
+		hk_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		hk_lbl.add_theme_font_size_override("font_size", 10)
+		hk_lbl.add_theme_color_override("font_color", pcol)
+		cv.add_child(hk_lbl)
+
+		var nm_lbl: Label = Label.new()
+		nm_lbl.text = str(spec.get("short_name", ""))
+		nm_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nm_lbl.add_theme_font_size_override("font_size", 12)
+		nm_lbl.add_theme_color_override("font_color", Color("#f6efe2"))
+		cv.add_child(nm_lbl)
+
+		var st_lbl: Label = Label.new()
+		st_lbl.text = "×0"
+		st_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		st_lbl.add_theme_font_size_override("font_size", 10)
+		st_lbl.add_theme_color_override("font_color", Color("#ffe07a"))
+		cv.add_child(st_lbl)
+
+		_pill_dock_cards[cid] = {"card": card, "status": st_lbl}
+		dock.add_child(card)
+
+func _build_heavy_charge_bar(root: Control) -> void:
+	_heavy_charge_panel = PanelContainer.new()
+	_heavy_charge_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_heavy_charge_panel.offset_left = 780
+	_heavy_charge_panel.offset_right = -780
+	_heavy_charge_panel.offset_top = -126
+	_heavy_charge_panel.offset_bottom = -98
+	_heavy_charge_panel.visible = false
+	_heavy_charge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var hsb: StyleBoxFlat = _make_panel_style(Color(0.08, 0.12, 0.14, 0.88), Color("#ffd464"), 6)
+	hsb.content_margin_left = 8
+	hsb.content_margin_right = 8
+	hsb.content_margin_top = 4
+	hsb.content_margin_bottom = 4
+	_heavy_charge_panel.add_theme_stylebox_override("panel", hsb)
+	root.add_child(_heavy_charge_panel)
+
+	var hbox: HBoxContainer = HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 8)
+	_heavy_charge_panel.add_child(hbox)
+
+	var lbl: Label = Label.new()
+	lbl.text = "蓄力重斩"
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", Color("#ffe07a"))
+	hbox.add_child(lbl)
+
+	_heavy_charge_bar = ProgressBar.new()
+	_heavy_charge_bar.max_value = 100.0
+	_heavy_charge_bar.value = 0.0
+	_heavy_charge_bar.show_percentage = false
+	_heavy_charge_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_heavy_charge_bar.custom_minimum_size = Vector2(0, 12)
+	var bg_sb: StyleBoxFlat = StyleBoxFlat.new()
+	bg_sb.bg_color = Color(0.18, 0.18, 0.20, 0.9)
+	bg_sb.set_corner_radius_all(4)
+	var fill_sb: StyleBoxFlat = StyleBoxFlat.new()
+	fill_sb.bg_color = Color("#ffcf4d")
+	fill_sb.set_corner_radius_all(4)
+	_heavy_charge_bar.add_theme_stylebox_override("background", bg_sb)
+	_heavy_charge_bar.add_theme_stylebox_override("fill", fill_sb)
+	hbox.add_child(_heavy_charge_bar)
+
+func set_heavy_charge(ratio: float, active: bool) -> void:
+	if _heavy_charge_panel == null or _heavy_charge_bar == null:
+		return
+	_heavy_charge_panel.visible = active
+	_heavy_charge_bar.value = clampf(ratio, 0.0, 1.0) * 100.0
 
 func _build_interact_hint(root: Control) -> void:
 	_hint_panel = PanelContainer.new()
@@ -629,6 +822,7 @@ func _build_main_panel(root: Control) -> void:
 	)
 	_main_panel.breakthrough_requested.connect(func() -> void: breakthrough_clicked.emit())
 	_main_panel.boss_summon_requested.connect(func() -> void: boss_summon_clicked.emit())
+	_main_panel.consumable_use_requested.connect(func(cid: String) -> void: consumable_clicked.emit(cid))
 
 func _build_victory_modal(root: Control) -> void:
 	_victory_modal = VictoryModal.new()
@@ -660,8 +854,8 @@ func _build_settings_modal(root: Control) -> void:
 	_settings_modal.set_anchors_preset(Control.PRESET_CENTER)
 	_settings_modal.offset_left = -250
 	_settings_modal.offset_right = 250
-	_settings_modal.offset_top = -255
-	_settings_modal.offset_bottom = 255
+	_settings_modal.offset_top = -268
+	_settings_modal.offset_bottom = 268
 	_settings_modal.visible = false
 	_settings_modal.add_theme_stylebox_override("panel", _make_panel_style(Color(0.96, 0.93, 0.86, 0.97), Color(0.76, 0.58, 0.22, 0.95), 12))
 	root.add_child(_settings_modal)
@@ -765,7 +959,7 @@ func _build_settings_modal(root: Control) -> void:
 	keys_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.90, 0.86, 0.78, 0.92), Color(0.70, 0.60, 0.42, 0.65), 7))
 	v.add_child(keys_panel)
 	var keys_lbl: Label = Label.new()
-	keys_lbl.text = "快捷键速查\n• WASD 移动 · Space 跳跃/上升 · Shift 极限闪避\n• J/左键 三段剑斩 · 1/2/3 仙术 · 4/G 本命法宝\n• Z/中键 锁定目标 · 右键拖拽/Q/E 环绕视角 · V 视角预设\n• C 御剑飞行 · F 交互 · B 唤首领 · R 破境 · M 章节 · Tab 洞府"
+	keys_lbl.text = "快捷键速查\n• WASD 移动 · Space 跳跃/上升 · Shift 极限闪避\n• J/左键 三段剑斩 · K 蓄力重斩 · X/L 剑意弹反\n• 1/2/3 仙术 · 4/G 本命法宝 · 5/H/6/7 丹药与灵符\n• Z/中键 锁定 · 右键拖拽/Q/E 环绕视角 · V 视角预设\n• C 御剑飞行 · F 交互 · B 唤首领 · R 破境 · M 章节 · Tab 洞府"
 	keys_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	keys_lbl.add_theme_font_size_override("font_size", 12)
 	keys_lbl.add_theme_color_override("font_color", Color("#332c24"))
@@ -816,6 +1010,8 @@ func show_title_overlay() -> void:
 			_notice_panel.visible = false
 		if _hint_panel != null:
 			_hint_panel.visible = false
+		hide_boss_intro_banner()
+		set_heavy_charge(0.0, false)
 		panel_toggled.emit(is_modal_open())
 
 func hide_title_overlay() -> void:
@@ -910,8 +1106,10 @@ func _on_dialogue_action() -> void:
 		"alchemist_qinglian":
 			GameState.heal_full()
 			GameState.pills += 1
-			GameState.notice_requested.emit("青莲丹仙赐回春灵丹 · 破境丹 +1")
-			open_panel_tab(4)
+			GameState.consumables["heal_pill"] = maxi(0, int(GameState.consumables.get("heal_pill", 0))) + 1
+			GameState.consumables_changed.emit()
+			GameState.notice_requested.emit("青莲丹仙赐回春丹 +1 · 破境丹 +1")
+			open_panel_tab(5)
 		"envoy_tianshu":
 			open_panel_tab(1)
 		_:
@@ -1065,6 +1263,10 @@ func refresh_hud() -> void:
 			_combat_ref.active_boss != null
 		)
 
+func _set_label_text_if_changed(lbl: Label, txt: String) -> void:
+	if lbl != null and lbl.text != txt:
+		lbl.text = txt
+
 func _process(delta: float) -> void:
 	_fps_accum += delta
 	_fps_frames += 1
@@ -1079,21 +1281,77 @@ func _process(delta: float) -> void:
 		if _notice_timer <= 0.0:
 			_notice_panel.visible = false
 
+	if _boss_intro_timer > 0.0 and _boss_intro_panel != null:
+		_boss_intro_timer = maxf(0.0, _boss_intro_timer - delta)
+		if _boss_intro_timer <= 0.0:
+			_boss_intro_panel.visible = false
+		elif _boss_intro_timer < 0.6:
+			_boss_intro_panel.modulate.a = clampf(_boss_intro_timer / 0.6, 0.0, 1.0)
+		else:
+			_boss_intro_panel.modulate.a = 1.0
+
 	if _player_ref != null:
 		for i: int in range(_skill_cd_lbls.size()):
 			var cd: float = _player_ref.get_skill_cooldown(i)
-			_skill_cd_lbls[i].text = ("%.1fs" % cd) if cd > 0.05 else ""
+			_set_label_text_if_changed(_skill_cd_lbls[i], ("%.1fs" % cd) if cd > 0.05 else "")
+		if _heavy_cd_lbl != null:
+			var hcd: float = _player_ref.get_heavy_cooldown()
+			_set_label_text_if_changed(_heavy_cd_lbl, ("%.1fs" % hcd) if hcd > 0.05 else "")
+		if _parry_cd_lbl != null:
+			var pcd: float = _player_ref.get_parry_cooldown()
+			_set_label_text_if_changed(_parry_cd_lbl, ("%.1fs" % pcd) if pcd > 0.05 else "")
 		if _treasure_cd_lbl != null:
 			var tcd: float = _player_ref.get_treasure_cooldown()
-			_treasure_cd_lbl.text = ("%.1fs" % tcd) if tcd > 0.05 else ""
+			_set_label_text_if_changed(_treasure_cd_lbl, ("%.1fs" % tcd) if tcd > 0.05 else "")
 		if _dodge_cd_lbl != null:
 			var dcd: float = _player_ref.get_dodge_cooldown()
-			_dodge_cd_lbl.text = ("%.1fs" % dcd) if dcd > 0.05 else ""
+			_set_label_text_if_changed(_dodge_cd_lbl, ("%.1fs" % dcd) if dcd > 0.05 else "")
 		if _radar_ctrl != null:
-			_radar_ctrl.player_pos = Vector2(_player_ref.global_position.x, _player_ref.global_position.z)
-			if _combat_ref != null:
-				_radar_ctrl.enemies = _combat_ref.get_radar_enemies()
-			_radar_ctrl.queue_redraw()
+			_radar_accum += delta
+			if _radar_accum >= 0.05:
+				_radar_accum = 0.0
+				_radar_ctrl.player_pos = Vector2(_player_ref.global_position.x, _player_ref.global_position.z)
+				if _combat_ref != null:
+					_radar_ctrl.enemies = _combat_ref.get_radar_enemies()
+				_radar_ctrl.queue_redraw()
+
+	for cid_v: Variant in _pill_dock_cards.keys():
+		var cid: String = str(cid_v)
+		var entry: Dictionary = _pill_dock_cards[cid] as Dictionary
+		var st_lbl: Label = entry.get("status") as Label
+		var card_n: PanelContainer = entry.get("card") as PanelContainer
+		var cnt: int = GameState.get_consumable_count(cid)
+		var ccd: float = _combat_ref.get_consumable_cooldown(cid) if _combat_ref != null else 0.0
+		var ward_rem: float = _combat_ref.get_ward_remaining() if (_combat_ref != null and cid == "ward_talisman") else 0.0
+		var new_txt: String = ""
+		var new_mode: String = ""
+		var new_col: Color = Color("#ffe07a")
+		var new_alpha: float = 1.0 if (cnt > 0 or ward_rem > 0.05) else 0.55
+		if ward_rem > 0.05:
+			new_txt = "护体 %.1fs" % ward_rem
+			new_mode = "ward"
+			new_col = Color("#ffe066")
+		elif ccd > 0.05:
+			new_txt = "×%d %.1fs" % [cnt, ccd]
+			new_mode = "cd"
+			new_col = Color("#9ab0ad")
+		elif cnt > 0:
+			new_txt = "×%d" % cnt
+			new_mode = "ready"
+			new_col = Color("#ffe07a")
+		else:
+			new_txt = "×%d" % cnt
+			new_mode = "empty"
+			new_col = Color("#ff8a7a")
+		if st_lbl != null and str(entry.get("last_txt", "")) != new_txt:
+			st_lbl.text = new_txt
+			entry["last_txt"] = new_txt
+		if str(entry.get("last_mode", "")) != new_mode:
+			entry["last_mode"] = new_mode
+			if st_lbl != null:
+				st_lbl.add_theme_color_override("font_color", new_col)
+			if card_n != null:
+				card_n.modulate.a = new_alpha
 
 	var cam: Camera3D = _cam_ref.get_camera() if _cam_ref != null else null
 	for i: int in range(_dmg_popups.size() - 1, -1, -1):

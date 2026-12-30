@@ -21,10 +21,12 @@ var _capture_combat_ux_dir: String = ""
 var _capture_combat_ux_active: bool = false
 var _capture_v5_dir: String = ""
 var _capture_v5_active: bool = false
+var _capture_v6_dir: String = ""
+var _capture_v6_active: bool = false
 var _base_bgm_mood: String = "town"
 
 func _is_any_capture_active() -> bool:
-	return _capture_active or _capture_chapters_active or _capture_showcase_active or _capture_combat_ux_active or _capture_v5_active
+	return _capture_active or _capture_chapters_active or _capture_showcase_active or _capture_combat_ux_active or _capture_v5_active or _capture_v6_active
 
 func _ready() -> void:
 	_setup_environment()
@@ -57,6 +59,8 @@ func _ready() -> void:
 		_run_capture_combat_ux_sequence()
 	elif _capture_v5_active:
 		_run_capture_v5_sequence()
+	elif _capture_v6_active:
+		_run_capture_v6_sequence()
 
 func _exit_tree() -> void:
 	if world_builder != null and not world_builder.is_inside_tree():
@@ -166,7 +170,9 @@ func _setup_world() -> void:
 	hud.secret_realm_settle_requested.connect(func() -> void: settle_secret_realm())
 	hud.treasure_clicked.connect(func() -> void: player.trigger_treasure_skill())
 	hud.lock_on_clicked.connect(func() -> void: combat_system.toggle_lock_on())
+	hud.consumable_clicked.connect(func(cid: String) -> void: combat_system.use_consumable(cid))
 	hud.settings_changed.connect(_on_settings_changed)
+	player.heavy_charge_changed.connect(hud.set_heavy_charge)
 	hud.return_to_title_requested.connect(func() -> void:
 		if not _is_any_capture_active() and DisplayServer.get_name() != "headless":
 			GameState.save_game()
@@ -185,8 +191,37 @@ func _setup_world() -> void:
 	combat_system.boss_state_changed.connect(_on_boss_state_changed)
 	combat_system.boss_bgm_changed.connect(_on_boss_bgm_changed)
 
+	GameState.quality_changed.connect(_apply_quality_to_world)
 	GameState.apply_quality_preset(GameState.quality_preset)
 	GameState.notice_requested.emit("欢迎降临「云深仙镇」· M 十二章出征 · Z/中键 锁定 · Shift 闪避")
+
+func _apply_quality_to_world(preset: String) -> void:
+	var particle_ratio: float = 0.75
+	match preset:
+		"performance":
+			particle_ratio = 0.35
+			if sun_light != null:
+				sun_light.shadow_enabled = false
+			if env_res != null:
+				env_res.glow_enabled = false
+		"ultra":
+			particle_ratio = 1.0
+			if sun_light != null:
+				sun_light.shadow_enabled = true
+				sun_light.directional_shadow_max_distance = 165.0
+			if env_res != null:
+				env_res.glow_enabled = true
+		_:
+			particle_ratio = 0.75
+			if sun_light != null:
+				sun_light.shadow_enabled = true
+				sun_light.directional_shadow_max_distance = 125.0
+			if env_res != null:
+				env_res.glow_enabled = true
+	if world_builder != null and world_builder.ambient_particles != null and is_instance_valid(world_builder.ambient_particles):
+		world_builder.ambient_particles.amount_ratio = particle_ratio
+	if active_stage_builder != null and active_stage_builder.ambient_particles != null and is_instance_valid(active_stage_builder.ambient_particles):
+		active_stage_builder.ambient_particles.amount_ratio = particle_ratio
 
 func _on_settings_changed() -> void:
 	if orbit_camera != null:
@@ -225,6 +260,7 @@ func enter_town() -> void:
 		hud.close_victory_modal()
 		hud.close_dialogue()
 		hud.close_settings_modal()
+		hud.hide_boss_intro_banner()
 	if active_stage_builder != null and is_instance_valid(active_stage_builder):
 		active_stage_builder.queue_free()
 		active_stage_builder = null
@@ -241,6 +277,7 @@ func enter_town() -> void:
 	player.velocity = Vector3.ZERO
 	_base_bgm_mood = "town"
 	combat_system.configure_for_town()
+	_apply_quality_to_world(GameState.quality_preset)
 	XianxiaAudio.set_bgm_mood("town")
 	if hud != null:
 		hud.set_radar_landmarks(world_builder.radar_landmarks, true)
@@ -258,11 +295,13 @@ func enter_chapter(chapter_num: int, force_unlock: bool = false) -> bool:
 		hud.close_victory_modal()
 		hud.close_dialogue()
 		hud.close_settings_modal()
+		hud.hide_boss_intro_banner()
 	var ch: Dictionary = GameState.get_chapter(chapter_num)
 	var target_stage: String = str(ch.get("stageId", ChapterData.get_stage_id_for_chapter(chapter_num)))
 	var cfg: Dictionary = ChapterData.get_stage_config(target_stage)
 	_swap_to_stage_builder(target_stage, "")
 	_apply_stage_environment(cfg)
+	_apply_quality_to_world(GameState.quality_preset)
 
 	GameState.current_mode = "chapter"
 	GameState.active_chapter_num = chapter_num
@@ -293,11 +332,13 @@ func enter_secret_realm(realm_id: String, tier: int = 1) -> bool:
 		hud.close_victory_modal()
 		hud.close_dialogue()
 		hud.close_settings_modal()
+		hud.hide_boss_intro_banner()
 	var eff_tier: int = clampi(tier, 1, 10)
 	var tpl_stage: String = str(sr.get("template_stage", "blood_sea"))
 	var cfg: Dictionary = ChapterData.get_stage_config(tpl_stage)
 	_swap_to_stage_builder(tpl_stage, str(sr.get("name", "秘境")))
 	_apply_stage_environment(cfg)
+	_apply_quality_to_world(GameState.quality_preset)
 
 	GameState.current_mode = "secret_realm"
 	GameState.active_secret_realm_id = str(sr.get("id", realm_id))
@@ -467,6 +508,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		GameState.attempt_breakthrough()
 	elif event.is_action_pressed("lock_on") and not hud.is_modal_open():
 		combat_system.toggle_lock_on()
+	elif event.is_action_pressed("use_heal_pill") and not hud.is_modal_open():
+		combat_system.use_consumable("heal_pill")
+	elif event.is_action_pressed("use_spirit_pill") and not hud.is_modal_open():
+		combat_system.use_consumable("spirit_pill")
+	elif event.is_action_pressed("use_ward_talisman") and not hud.is_modal_open():
+		combat_system.use_consumable("ward_talisman")
 	elif event.is_action_pressed("interact"):
 		if hud.is_modal_open():
 			hud.close_dialogue()
@@ -504,6 +551,10 @@ func _parse_capture_args() -> void:
 		elif args[i] == "--capture-v5" and i + 1 < args.size():
 			_capture_v5_dir = args[i + 1]
 			_capture_v5_active = true
+			return
+		elif args[i] == "--capture-v6" and i + 1 < args.size():
+			_capture_v6_dir = args[i + 1]
+			_capture_v6_active = true
 			return
 
 func _wait_frames(count: int) -> void:
@@ -801,5 +852,75 @@ func _run_capture_v5_sequence() -> void:
 	GameState.delete_save_slot(2)
 	GameState.delete_save_slot(3)
 	GameState.select_save_slot(1)
+
+	get_tree().quit(0)
+
+func _run_capture_v6_sequence() -> void:
+	DirAccess.make_dir_recursive_absolute(_capture_v6_dir)
+	await _wait_frames(8)
+
+	# 1. lava_hell embers + divine weapon + parry shield + reflected orb + heavy slash + pill dock
+	GameState.reset_progress()
+	GameState.equipped["weapon"] = {"uid": "cap_div_w", "locked": true, "name": "鸿蒙诛仙剑", "slot": "weapon", "rarity": "divine", "level": 40, "atk": 180, "hp": 220, "def": 18}
+	GameState.recalculate_stats(true)
+	GameState.weapon_visual_changed.emit("divine")
+	enter_chapter(4, true)
+	combat_system.clear_combat_entities()
+	player.global_position = Vector3(0.0, 0.15, 10.0)
+	player._visual_root.rotation.y = 0.0
+	orbit_camera.set_view_instant(0.24, -0.22, 10.8)
+	var e_imp: EnemyActor = combat_system.spawn_enemy("magma_imp", Vector3(-3.8, 0.0, 4.0), 1.0, "ironclad")
+	var e_f: EnemyActor = combat_system.spawn_enemy("blood_fiend", Vector3(3.6, 0.0, 4.2), 1.0, "frenzied")
+	if e_imp != null:
+		combat_system._spawn_enemy_projectile(e_imp, Vector3(-1.2, 1.2, 7.6), Vector3(0.2, 0.0, 1.0), 2.5, 18, Color("#ff6b3d"))
+		if not combat_system._boss_projectiles.is_empty():
+			combat_system._trigger_perfect_parry(e_imp, combat_system._boss_projectiles[0])
+	if e_f != null:
+		e_f.take_damage(30, player.global_position, 0, true)
+	player.trigger_parry()
+	combat_system.handle_heavy_slash(1.0, player.global_position + Vector3(0.0, 1.0, 0.0), Vector3(0.0, 0.0, -1.0))
+	combat_system.hit_combo = 12
+	combat_system.combo_changed.emit(12)
+	hud._notice_panel.visible = false
+	hud.refresh_hud()
+	await _save_shot(_capture_v6_dir, "v6_01_parry_heavy_divine_weapon.png", 1)
+
+	# 2. frost_abyss snow + Xuanming Frost Serpent + ink-wash Boss Entrance Banner
+	enter_chapter(7, true)
+	combat_system.clear_combat_entities()
+	player.global_position = Vector3(0.0, 0.15, -24.0)
+	player._visual_root.rotation.y = 0.0
+	var boss: EnemyActor = combat_system.summon_boss()
+	if boss != null:
+		boss.look_at(player.global_position, Vector3.UP)
+	orbit_camera.set_view_instant(0.16, -0.20, 12.8)
+	hud._notice_panel.visible = false
+	hud.refresh_hud()
+	await _save_shot(_capture_v6_dir, "v6_02_boss_intro_snow.png", 4)
+
+	# 3. Town + CampaignPanel open on 青莲丹房 (tab 5)
+	enter_town()
+	GameState.spirit_stones = 680
+	GameState.iron = 96
+	player.global_position = Vector3(-6.0, 0.15, 4.0)
+	player._visual_root.rotation.y = 0.4
+	orbit_camera.set_view_instant(0.28, -0.24, 10.2)
+	hud.open_panel_tab(5)
+	hud._notice_panel.visible = false
+	await _save_shot(_capture_v6_dir, "v6_03_alchemy_panel.png", 5)
+	hud.toggle_main_panel()
+
+	# 4. bamboo leaves + immortal weapon + active ward talisman shield buff
+	GameState.equipped["weapon"] = {"uid": "cap_imm_w", "locked": true, "name": "太初问心剑", "slot": "weapon", "rarity": "immortal", "level": 28, "atk": 110, "hp": 140, "def": 12}
+	GameState.recalculate_stats(true)
+	GameState.weapon_visual_changed.emit("immortal")
+	enter_chapter(2, true)
+	player.global_position = Vector3(0.0, 0.15, 14.0)
+	player._visual_root.rotation.y = 0.0
+	orbit_camera.set_view_instant(0.18, -0.20, 9.6)
+	combat_system.use_consumable("ward_talisman")
+	hud._notice_panel.visible = false
+	hud.refresh_hud()
+	await _save_shot(_capture_v6_dir, "v6_04_bamboo_leaves_ward.png", 2)
 
 	get_tree().quit(0)

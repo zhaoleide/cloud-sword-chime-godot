@@ -9,6 +9,9 @@ signal chapter_changed(mode: String, chapter_num: int, stage_id: String)
 signal chapter_cleared(chapter_info: Dictionary, reward_summary: Dictionary)
 signal treasure_changed(treasure_id: String)
 signal difficulty_changed(diff_id: String)
+signal consumables_changed
+signal weapon_visual_changed(rarity: String)
+signal quality_changed(preset: String)
 
 const SAVE_PATH: String = "user://save_slot_1.json"
 const MAX_SAVE_SLOTS: int = 3
@@ -80,6 +83,69 @@ const RARITY_LABELS: Dictionary = {
 	"divine": "鸿蒙神器",
 }
 
+const CONSUMABLE_ORDER: Array[String] = ["heal_pill", "spirit_pill", "ward_talisman", "breakthrough_pill"]
+
+const CONSUMABLE_SPECS: Dictionary = {
+	"heal_pill": {
+		"id": "heal_pill",
+		"name": "回春灵丹",
+		"short_name": "回春丹",
+		"hotkey": "5/H",
+		"desc": "瞬间回复 45% 最大气血（冷却 6 秒）",
+		"stones": 45,
+		"iron": 4,
+		"color": "#4ce8a8",
+		"cd": 6.0,
+		"is_combat": true,
+	},
+	"spirit_pill": {
+		"id": "spirit_pill",
+		"name": "聚灵凝元丹",
+		"short_name": "聚灵丹",
+		"hotkey": "6",
+		"desc": "回复 65 灵力并缩减仙术冷却 30%（冷却 8 秒）",
+		"stones": 55,
+		"iron": 5,
+		"color": "#5ef2e1",
+		"cd": 8.0,
+		"is_combat": true,
+	},
+	"ward_talisman": {
+		"id": "ward_talisman",
+		"name": "玄罡金刚符",
+		"short_name": "金刚符",
+		"hotkey": "7",
+		"desc": "10 秒内减伤 45% 且全攻击 +20%（冷却 14 秒）",
+		"stones": 75,
+		"iron": 8,
+		"color": "#ffd464",
+		"cd": 14.0,
+		"is_combat": true,
+	},
+	"breakthrough_pill": {
+		"id": "breakthrough_pill",
+		"name": "破境金丹",
+		"short_name": "破境丹",
+		"hotkey": "R",
+		"desc": "渡劫破境免灵石消耗（消耗 1 枚破境丹）",
+		"stones": 160,
+		"iron": 18,
+		"color": "#ff9e42",
+		"cd": 0.0,
+		"is_combat": false,
+	},
+}
+
+const WEAPON_VISUAL_PALETTES: Dictionary = {
+	"common": {"blade": Color("#9fd8d6"), "glow": Color("#64c4be"), "emi": 0.25, "aura": false, "label": "凡品"},
+	"fine": {"blade": Color("#6ef2be"), "glow": Color("#4be0a4"), "emi": 0.55, "aura": false, "label": "精品"},
+	"spirit": {"blade": Color("#4df7cb"), "glow": Color("#32e8b8"), "emi": 0.90, "aura": true, "label": "灵器"},
+	"treasure": {"blade": Color("#6ec4ff"), "glow": Color("#3d9eff"), "emi": 1.20, "aura": true, "label": "宝器"},
+	"epic": {"blade": Color("#c99cff"), "glow": Color("#9c62ff"), "emi": 1.50, "aura": true, "label": "真宝"},
+	"immortal": {"blade": Color("#ffe07a"), "glow": Color("#f5b832"), "emi": 1.85, "aura": true, "label": "仙器"},
+	"divine": {"blade": Color("#ff9678"), "glow": Color("#ff4733"), "emi": 2.25, "aura": true, "label": "鸿蒙神器"},
+}
+
 var game_data: Dictionary = {}
 var realms: Array[Dictionary] = []
 var chapters: Array[Dictionary] = []
@@ -115,6 +181,7 @@ var crit_rate: float = 0.12
 var spirit_stones: int = 120
 var iron: int = 30
 var pills: int = 1
+var consumables: Dictionary = {"heal_pill": 3, "spirit_pill": 2, "ward_talisman": 2}
 var dao_points: int = 2
 var essence: int = 2
 var kills: int = 0
@@ -162,10 +229,15 @@ func _register_input_actions() -> void:
 	_ensure_key_action("orbit_left", [KEY_Q])
 	_ensure_key_action("orbit_right", [KEY_E])
 	_ensure_key_action("attack", [KEY_J], true)
+	_ensure_key_action("heavy_slash", [KEY_K])
+	_ensure_key_action("parry", [KEY_X, KEY_L])
 	_ensure_key_action("skill_1", [KEY_1])
 	_ensure_key_action("skill_2", [KEY_2])
 	_ensure_key_action("skill_3", [KEY_3])
 	_ensure_key_action("treasure_skill", [KEY_4, KEY_G])
+	_ensure_key_action("use_heal_pill", [KEY_5, KEY_H])
+	_ensure_key_action("use_spirit_pill", [KEY_6])
+	_ensure_key_action("use_ward_talisman", [KEY_7])
 	_ensure_key_action("lock_on", [KEY_Z])
 	_ensure_key_action("interact", [KEY_F])
 	_ensure_key_action("camera_preset", [KEY_V])
@@ -334,6 +406,7 @@ func reset_progress() -> void:
 	spirit_stones = 120
 	iron = 30
 	pills = 1
+	consumables = {"heal_pill": 3, "spirit_pill": 2, "ward_talisman": 2}
 	dao_points = 2
 	essence = 2
 	kills = 0
@@ -358,7 +431,57 @@ func reset_progress() -> void:
 	quest_updated.emit()
 	treasure_changed.emit(equipped_treasure_id)
 	difficulty_changed.emit(difficulty_id)
+	consumables_changed.emit()
+	weapon_visual_changed.emit(get_equipped_weapon_rarity())
 	chapter_changed.emit(current_mode, active_chapter_num, active_stage_id)
+
+func get_consumable_count(cid: String) -> int:
+	if cid == "breakthrough_pill":
+		return pills
+	return maxi(0, int(consumables.get(cid, 0)))
+
+func craft_consumable(cid: String) -> Dictionary:
+	if not CONSUMABLE_SPECS.has(cid):
+		return {"ok": false, "reason": "未知丹方"}
+	var spec: Dictionary = CONSUMABLE_SPECS[cid] as Dictionary
+	var stone_cost: int = int(spec.get("stones", 0))
+	var iron_cost: int = int(spec.get("iron", 0))
+	if spirit_stones < stone_cost or iron < iron_cost:
+		notice_requested.emit("材料不足（需灵石 %d、玄铁 %d）" % [stone_cost, iron_cost])
+		return {"ok": false, "reason": "材料不足"}
+	spirit_stones -= stone_cost
+	iron -= iron_cost
+	if cid == "breakthrough_pill":
+		pills += 1
+	else:
+		consumables[cid] = maxi(0, int(consumables.get(cid, 0))) + 1
+	var c_name: String = str(spec.get("name", cid))
+	notice_requested.emit("开炉炼成「%s」×1！（当前 %d）" % [c_name, get_consumable_count(cid)])
+	if DisplayServer.get_name() != "headless":
+		XianxiaAudio.play_pill_use()
+	consumables_changed.emit()
+	stats_changed.emit()
+	return {"ok": true, "id": cid, "count": get_consumable_count(cid)}
+
+func consume_item(cid: String) -> bool:
+	var cur: int = maxi(0, int(consumables.get(cid, 0)))
+	if cur <= 0:
+		return false
+	consumables[cid] = cur - 1
+	consumables_changed.emit()
+	stats_changed.emit()
+	return true
+
+func get_equipped_weapon_rarity() -> String:
+	if equipped.has("weapon") and typeof(equipped["weapon"]) == TYPE_DICTIONARY:
+		var r: String = str((equipped["weapon"] as Dictionary).get("rarity", "common"))
+		if WEAPON_VISUAL_PALETTES.has(r):
+			return r
+	return "common"
+
+func get_weapon_visual_palette(rarity: String = "") -> Dictionary:
+	var key: String = rarity if (not rarity.is_empty() and WEAPON_VISUAL_PALETTES.has(rarity)) else get_equipped_weapon_rarity()
+	return WEAPON_VISUAL_PALETTES.get(key, WEAPON_VISUAL_PALETTES["common"]) as Dictionary
 
 func get_current_realm() -> Dictionary:
 	if realms.is_empty():
@@ -551,13 +674,17 @@ func record_chest_opened(stage_level: int = 1) -> Dictionary:
 	iron += iron_gain
 	var gear: Dictionary = roll_scaled_equipment(eff_lv, "treasure", true)
 	inventory.append(gear)
+	var bonus_cid: String = "heal_pill" if (chests_opened % 2 == 1) else "spirit_pill"
+	consumables[bonus_cid] = maxi(0, int(consumables.get(bonus_cid, 0))) + 1
+	var bonus_nm: String = str((CONSUMABLE_SPECS[bonus_cid] as Dictionary).get("short_name", "灵丹"))
 	loot_acquired.emit(gear)
-	notice_requested.emit("开启古宝箱！获「%s」· 灵石 +%d · 玄铁 +%d" % [str(gear.get("name", "法器")), stone_gain, iron_gain])
+	notice_requested.emit("开启古宝箱！获「%s」· %s +1 · 灵石 +%d · 玄铁 +%d" % [str(gear.get("name", "法器")), bonus_nm, stone_gain, iron_gain])
 	if DisplayServer.get_name() != "headless":
 		XianxiaAudio.play_chime(1.42)
+	consumables_changed.emit()
 	quest_updated.emit()
 	stats_changed.emit()
-	return {"stones": stone_gain, "iron": iron_gain, "gear": gear}
+	return {"stones": stone_gain, "iron": iron_gain, "gear": gear, "consumable": bonus_cid}
 
 func get_enhance_cost(slot_key: String) -> Dictionary:
 	var lv: int = int(slot_enhancements.get(slot_key, 0))
@@ -614,6 +741,8 @@ func equip_item_by_uid(uid: String) -> bool:
 						inventory.append(prev)
 			equipped[slot] = item
 			recalculate_stats(false)
+			if slot == "weapon":
+				weapon_visual_changed.emit(get_equipped_weapon_rarity())
 			var r_lbl: String = str(RARITY_LABELS.get(str(item.get("rarity", "common")), "凡品"))
 			notice_requested.emit("已装备 [%s] %s · 战力 %d" % [r_lbl, str(item.get("name", "")), get_combat_power()])
 			return true
@@ -807,8 +936,13 @@ func record_kill(is_boss: bool = false, boss_label: String = "", enemy_level: in
 			XianxiaAudio.play_breakthrough()
 	elif is_elite:
 		iron += 8
+		var c_pool: Array[String] = ["heal_pill", "spirit_pill", "ward_talisman"]
+		var drop_cid: String = c_pool[_rng.randi_range(0, c_pool.size() - 1)]
+		consumables[drop_cid] = maxi(0, int(consumables.get(drop_cid, 0))) + 1
+		var c_short: String = str((CONSUMABLE_SPECS[drop_cid] as Dictionary).get("short_name", "灵丹"))
+		consumables_changed.emit()
 		var shown_el: String = boss_label if not boss_label.is_empty() else "精英妖邪"
-		notice_requested.emit("斩杀精英「%s」！获灵石 +%d、玄铁 +8 与灵品法器" % [shown_el, stone_gain])
+		notice_requested.emit("斩杀精英「%s」！获灵石 +%d、玄铁 +8、%s +1 与灵品法器" % [shown_el, stone_gain, c_short])
 	# Gear drop roll
 	var drop_chance: float = clampf(0.34 * float(diff.get("dropRateMult", 1.0)) * sr_drop, 0.25, 0.90)
 	if is_boss or is_elite or _rng.randf() < drop_chance:
@@ -901,6 +1035,7 @@ func equip_best_gear() -> int:
 			changed += 1
 	if changed > 0:
 		recalculate_stats(false)
+		weapon_visual_changed.emit(get_equipped_weapon_rarity())
 		notice_requested.emit("已自动换装 %d 件高品法器 · 战力 %d" % [changed, get_combat_power()])
 	return changed
 
@@ -1169,18 +1304,18 @@ func get_quality_label() -> String:
 func apply_quality_preset(preset: String) -> void:
 	quality_preset = preset if QUALITY_LABELS.has(preset) else "balanced"
 	var vp: Viewport = get_viewport()
-	if vp == null:
-		return
-	match quality_preset:
-		"performance":
-			vp.scaling_3d_scale = 0.80
-			vp.msaa_3d = Viewport.MSAA_DISABLED
-		"balanced":
-			vp.scaling_3d_scale = 1.0
-			vp.msaa_3d = Viewport.MSAA_2X
-		"ultra":
-			vp.scaling_3d_scale = 1.0
-			vp.msaa_3d = Viewport.MSAA_4X
+	if vp != null:
+		match quality_preset:
+			"performance":
+				vp.scaling_3d_scale = 0.80
+				vp.msaa_3d = Viewport.MSAA_DISABLED
+			"balanced":
+				vp.scaling_3d_scale = 1.0
+				vp.msaa_3d = Viewport.MSAA_2X
+			"ultra":
+				vp.scaling_3d_scale = 1.0
+				vp.msaa_3d = Viewport.MSAA_4X
+	quality_changed.emit(quality_preset)
 
 func get_save_dict() -> Dictionary:
 	return {
@@ -1191,6 +1326,7 @@ func get_save_dict() -> Dictionary:
 		"spirit_stones": spirit_stones,
 		"iron": iron,
 		"pills": pills,
+		"consumables": consumables,
 		"dao_points": dao_points,
 		"essence": essence,
 		"kills": kills,
@@ -1250,6 +1386,11 @@ func load_game(path: String = "") -> bool:
 	spirit_stones = maxi(0, int(d.get("spirit_stones", 120)))
 	iron = maxi(0, int(d.get("iron", 30)))
 	pills = maxi(0, int(d.get("pills", 1)))
+	consumables = {"heal_pill": 3, "spirit_pill": 2, "ward_talisman": 2}
+	var raw_cons: Variant = d.get("consumables", {})
+	if typeof(raw_cons) == TYPE_DICTIONARY:
+		for ck: Variant in (raw_cons as Dictionary).keys():
+			consumables[str(ck)] = maxi(0, int((raw_cons as Dictionary)[ck]))
 	dao_points = maxi(0, int(d.get("dao_points", 2)))
 	essence = maxi(0, int(d.get("essence", 2)))
 	kills = maxi(0, int(d.get("kills", 0)))
@@ -1325,4 +1466,6 @@ func load_game(path: String = "") -> bool:
 	quest_updated.emit()
 	treasure_changed.emit(equipped_treasure_id)
 	difficulty_changed.emit(difficulty_id)
+	consumables_changed.emit()
+	weapon_visual_changed.emit(get_equipped_weapon_rarity())
 	return true

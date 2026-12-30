@@ -59,6 +59,9 @@ var _visual_is_custom: bool = false
 var _visual_halo: Node3D = null
 var _visual_arms: Array[Node3D] = []
 var _shader_mats: Array[ShaderMaterial] = []
+var _mat_remap: Dictionary = {}
+var _last_flash_val: float = -1.0
+var _last_flash_col: Color = Color(-1.0, -1.0, -1.0, -1.0)
 var _flash_color: Color = Color(1.0, 0.96, 0.85, 1.0)
 var _hp_bar_fill: MeshInstance3D = null
 var _time: float = 0.0
@@ -203,6 +206,8 @@ func setup(enemy_kind: String, spawn_pos: Vector3, level_scale: float = 1.0, eli
 	_visual_arms.clear()
 	_visual_halo = null
 	_shader_mats.clear()
+	_mat_remap.clear()
+	_last_flash_val = -1.0
 	if custom != null:
 		_visual = custom
 		_visual_is_custom = true
@@ -223,24 +228,22 @@ func setup(enemy_kind: String, spawn_pos: Vector3, level_scale: float = 1.0, eli
 		var lbl: Label3D = NprRigFactory.make_label_3d(display_name, Vector3(0.0, lbl_y, 0.0), 0.0095 if is_elite else 0.0085, lbl_col, 34 if is_elite else 32)
 		add_child(lbl)
 		var bar_bg: MeshInstance3D = NprRigFactory.add_box(self, Vector3(1.65 if is_elite else 1.4, 0.16 if is_elite else 0.14, 0.06), Vector3(0.0, lbl_y - 0.38, 0.0), NprRigFactory.make_toon_mat(Color("#1f1e22"), 0, 1.0, false))
+		bar_bg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var fill_col: Color = accent_color if is_elite else Color("#e85042")
 		_hp_bar_fill = NprRigFactory.add_box(bar_bg, Vector3(1.58 if is_elite else 1.34, 0.12 if is_elite else 0.10, 0.08), Vector3(0.0, 0.0, 0.01), NprRigFactory.make_toon_mat(fill_col, 0, 1.0, false, fill_col.lightened(0.28), 0.8, fill_col, 0.65))
+		_hp_bar_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if is_elite:
 			_elite_ring = MeshInstance3D.new()
-			var et: TorusMesh = TorusMesh.new()
-			et.inner_radius = 1.25
-			et.outer_radius = 1.48
-			_elite_ring.mesh = et
+			_elite_ring.mesh = NprRigFactory.get_torus_mesh(1.25, 1.48, 24, 12)
 			_elite_ring.position = Vector3(0.0, 0.10, 0.0)
+			_elite_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_elite_ring.material_override = NprRigFactory.make_toon_mat(accent_color, 0, 1.0, false, accent_color.lightened(0.35), 1.0, accent_color, 1.45)
 			add_child(_elite_ring)
 	else:
 		_boss_ring = MeshInstance3D.new()
-		var torus: TorusMesh = TorusMesh.new()
-		torus.inner_radius = 4.4
-		torus.outer_radius = 4.8
-		_boss_ring.mesh = torus
+		_boss_ring.mesh = NprRigFactory.get_torus_mesh(4.4, 4.8, 32, 12)
 		_boss_ring.position = Vector3(0.0, 0.12, 0.0)
+		_boss_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_boss_ring.material_override = NprRigFactory.make_toon_mat(accent_color, 0, 1.0, false, accent_color.lightened(0.35), 1.0, accent_color, 1.7)
 		add_child(_boss_ring)
 
@@ -250,21 +253,31 @@ func _collect_shader_mats(node: Node) -> void:
 		if mi.material_override is ShaderMaterial:
 			var sm: ShaderMaterial = mi.material_override as ShaderMaterial
 			if sm.shader != null and sm.shader.resource_path.contains("npr_toon"):
-				if not _shader_mats.has(sm):
-					_shader_mats.append(sm)
+				if not _mat_remap.has(sm):
+					var dup: ShaderMaterial = sm.duplicate() as ShaderMaterial
+					_mat_remap[sm] = dup
+					_shader_mats.append(dup)
+				mi.material_override = _mat_remap[sm] as ShaderMaterial
 		if mi.mesh != null:
 			for s_idx: int in range(mi.mesh.get_surface_count()):
 				var surf_m: Material = mi.get_surface_override_material(s_idx)
 				if surf_m is ShaderMaterial:
 					var sm2: ShaderMaterial = surf_m as ShaderMaterial
 					if sm2.shader != null and sm2.shader.resource_path.contains("npr_toon"):
-						if not _shader_mats.has(sm2):
-							_shader_mats.append(sm2)
+						if not _mat_remap.has(sm2):
+							var dup2: ShaderMaterial = sm2.duplicate() as ShaderMaterial
+							_mat_remap[sm2] = dup2
+							_shader_mats.append(dup2)
+						mi.set_surface_override_material(s_idx, _mat_remap[sm2] as ShaderMaterial)
 	for child: Node in node.get_children():
 		_collect_shader_mats(child)
 
 func _set_hit_flash(val: float, col: Color = Color(1.0, 0.96, 0.85, 1.0)) -> void:
 	var clamped: float = clampf(val, 0.0, 1.0)
+	if absf(clamped - _last_flash_val) < 0.001 and (clamped <= 0.001 or col.is_equal_approx(_last_flash_col)):
+		return
+	_last_flash_val = clamped
+	_last_flash_col = col
 	for sm: ShaderMaterial in _shader_mats:
 		if sm != null:
 			sm.set_shader_parameter("hit_flash", clamped)

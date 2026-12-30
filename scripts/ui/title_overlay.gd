@@ -216,7 +216,7 @@ func setup(font: Font) -> void:
 	sens_row.add_child(_sens_slider)
 
 	var hint_lbl: Label = Label.new()
-	hint_lbl.text = "WASD 移动 · Shift 极限闪避 · Z/中键 锁定 · J/左键 三段剑斩 · 1-3 仙术 · 4/G 法宝 · C 御剑 · Esc 设置"
+	hint_lbl.text = "WASD 移动 · Shift 闪避 · Z/中键 锁定 · J/左键 三段斩 · K 重斩 · X/L 弹反 · 1-3 仙术 · 4/G 法宝 · 5/6/7 丹药 · C 御剑"
 	hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint_lbl.add_theme_font_size_override("font_size", 11)
