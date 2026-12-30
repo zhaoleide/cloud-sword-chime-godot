@@ -45,5 +45,4 @@ void fragment() {
 	ROUGHNESS = 0.28;
 	METALLIC = 0.05;
 	SPECULAR = 0.45;
-	ALPHA = mix(0.90, 0.98, depth_t);
 }

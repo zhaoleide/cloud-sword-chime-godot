@@ -13,6 +13,8 @@ uniform vec4 emission_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float emission_strength : hint_range(0.0, 8.0) = 0.0;
 uniform float metallic_val : hint_range(0.0, 1.0) = 0.0;
 uniform float roughness_val : hint_range(0.05, 1.0) = 0.78;
+uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
+uniform vec4 hit_flash_color : source_color = vec4(1.0, 0.96, 0.85, 1.0);
 
 varying vec3 v_world_pos;
 
@@ -64,10 +66,13 @@ void fragment() {
 		col = clamp(col + vec3(variation, variation * 0.7, variation * 0.4), vec3(0.0), vec3(1.0));
 		col = mix(col, col * 0.52, max(seam_y, seam_x * 0.85));
 	}
+	vec3 emi = emission_color.rgb * emission_strength;
+	col = mix(col, hit_flash_color.rgb, hit_flash * 0.72);
+	emi += hit_flash_color.rgb * (hit_flash * 1.35);
 	ALBEDO = col;
 	METALLIC = metallic_val;
 	ROUGHNESS = roughness_val;
-	EMISSION = emission_color.rgb * emission_strength;
+	EMISSION = emi;
 }
 
 void light() {
