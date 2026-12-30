@@ -11,6 +11,7 @@ signal treasure_changed(treasure_id: String)
 signal difficulty_changed(diff_id: String)
 signal consumables_changed
 signal weapon_visual_changed(rarity: String)
+signal quality_changed(preset: String)
 
 const SAVE_PATH: String = "user://save_slot_1.json"
 const MAX_SAVE_SLOTS: int = 3
@@ -1303,18 +1304,18 @@ func get_quality_label() -> String:
 func apply_quality_preset(preset: String) -> void:
 	quality_preset = preset if QUALITY_LABELS.has(preset) else "balanced"
 	var vp: Viewport = get_viewport()
-	if vp == null:
-		return
-	match quality_preset:
-		"performance":
-			vp.scaling_3d_scale = 0.80
-			vp.msaa_3d = Viewport.MSAA_DISABLED
-		"balanced":
-			vp.scaling_3d_scale = 1.0
-			vp.msaa_3d = Viewport.MSAA_2X
-		"ultra":
-			vp.scaling_3d_scale = 1.0
-			vp.msaa_3d = Viewport.MSAA_4X
+	if vp != null:
+		match quality_preset:
+			"performance":
+				vp.scaling_3d_scale = 0.80
+				vp.msaa_3d = Viewport.MSAA_DISABLED
+			"balanced":
+				vp.scaling_3d_scale = 1.0
+				vp.msaa_3d = Viewport.MSAA_2X
+			"ultra":
+				vp.scaling_3d_scale = 1.0
+				vp.msaa_3d = Viewport.MSAA_4X
+	quality_changed.emit(quality_preset)
 
 func get_save_dict() -> Dictionary:
 	return {

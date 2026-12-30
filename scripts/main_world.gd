@@ -191,8 +191,37 @@ func _setup_world() -> void:
 	combat_system.boss_state_changed.connect(_on_boss_state_changed)
 	combat_system.boss_bgm_changed.connect(_on_boss_bgm_changed)
 
+	GameState.quality_changed.connect(_apply_quality_to_world)
 	GameState.apply_quality_preset(GameState.quality_preset)
 	GameState.notice_requested.emit("欢迎降临「云深仙镇」· M 十二章出征 · Z/中键 锁定 · Shift 闪避")
+
+func _apply_quality_to_world(preset: String) -> void:
+	var particle_ratio: float = 0.75
+	match preset:
+		"performance":
+			particle_ratio = 0.35
+			if sun_light != null:
+				sun_light.shadow_enabled = false
+			if env_res != null:
+				env_res.glow_enabled = false
+		"ultra":
+			particle_ratio = 1.0
+			if sun_light != null:
+				sun_light.shadow_enabled = true
+				sun_light.directional_shadow_max_distance = 165.0
+			if env_res != null:
+				env_res.glow_enabled = true
+		_:
+			particle_ratio = 0.75
+			if sun_light != null:
+				sun_light.shadow_enabled = true
+				sun_light.directional_shadow_max_distance = 125.0
+			if env_res != null:
+				env_res.glow_enabled = true
+	if world_builder != null and world_builder.ambient_particles != null and is_instance_valid(world_builder.ambient_particles):
+		world_builder.ambient_particles.amount_ratio = particle_ratio
+	if active_stage_builder != null and active_stage_builder.ambient_particles != null and is_instance_valid(active_stage_builder.ambient_particles):
+		active_stage_builder.ambient_particles.amount_ratio = particle_ratio
 
 func _on_settings_changed() -> void:
 	if orbit_camera != null:
@@ -248,6 +277,7 @@ func enter_town() -> void:
 	player.velocity = Vector3.ZERO
 	_base_bgm_mood = "town"
 	combat_system.configure_for_town()
+	_apply_quality_to_world(GameState.quality_preset)
 	XianxiaAudio.set_bgm_mood("town")
 	if hud != null:
 		hud.set_radar_landmarks(world_builder.radar_landmarks, true)
@@ -271,6 +301,7 @@ func enter_chapter(chapter_num: int, force_unlock: bool = false) -> bool:
 	var cfg: Dictionary = ChapterData.get_stage_config(target_stage)
 	_swap_to_stage_builder(target_stage, "")
 	_apply_stage_environment(cfg)
+	_apply_quality_to_world(GameState.quality_preset)
 
 	GameState.current_mode = "chapter"
 	GameState.active_chapter_num = chapter_num
@@ -307,6 +338,7 @@ func enter_secret_realm(realm_id: String, tier: int = 1) -> bool:
 	var cfg: Dictionary = ChapterData.get_stage_config(tpl_stage)
 	_swap_to_stage_builder(tpl_stage, str(sr.get("name", "秘境")))
 	_apply_stage_environment(cfg)
+	_apply_quality_to_world(GameState.quality_preset)
 
 	GameState.current_mode = "secret_realm"
 	GameState.active_secret_realm_id = str(sr.get("id", realm_id))

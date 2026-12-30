@@ -49,6 +49,15 @@ var _boss_projectiles: Array[Dictionary] = []
 var _lock_reticle: MeshInstance3D = null
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
+static var _crescent_mesh_cache: Dictionary = {}
+static var _slash_mat_cache: Dictionary = {}
+
+static func get_crescent_cache_size() -> int:
+	return _crescent_mesh_cache.size()
+
+var _radar_enemies_cache: Array[Dictionary] = []
+var _radar_pool: Array[Dictionary] = []
+
 var _damage_buff_timer: float = 0.0
 var _damage_buff_mult: float = 1.0
 var _invuln_timer: float = 0.0
@@ -119,10 +128,10 @@ func toggle_lock_on() -> EnemyActor:
 	if _lock_reticle != null and is_instance_valid(_lock_reticle):
 		_lock_reticle.queue_free()
 	_lock_reticle = MeshInstance3D.new()
-	var tm: TorusMesh = TorusMesh.new()
-	tm.inner_radius = 2.4 if chosen.is_boss else 1.15
-	tm.outer_radius = 2.75 if chosen.is_boss else 1.38
-	_lock_reticle.mesh = tm
+	var lr_in: float = 2.4 if chosen.is_boss else 1.15
+	var lr_out: float = 2.75 if chosen.is_boss else 1.38
+	_lock_reticle.mesh = NprRigFactory.get_torus_mesh(lr_in, lr_out, 24, 12)
+	_lock_reticle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_lock_reticle.material_override = NprRigFactory.make_toon_mat(Color("#5ef2e1"), 0, 1.0, false, Color("#d4fff8"), 1.0, Color("#49e6d5"), 2.4)
 	_lock_reticle.position = Vector3(chosen.global_position.x, 0.25, chosen.global_position.z)
 	add_child(_lock_reticle)
@@ -340,12 +349,9 @@ func summon_boss(forced_kind: String = "") -> EnemyActor:
 
 func _spawn_ring_vfx(pos: Vector3, inner_r: float, outer_r: float, color: Color, life: float = 0.55, grow: float = 9.0, rise: float = 0.35) -> void:
 	var ring: MeshInstance3D = MeshInstance3D.new()
-	var tm: TorusMesh = TorusMesh.new()
 	var thickness: float = clampf((outer_r - inner_r) * 0.42, 0.08, 0.22)
 	var mid_r: float = (inner_r + outer_r) * 0.5
-	tm.inner_radius = maxf(0.15, mid_r - thickness * 0.5)
-	tm.outer_radius = mid_r + thickness * 0.5
-	ring.mesh = tm
+	ring.mesh = NprRigFactory.get_torus_mesh(maxf(0.15, mid_r - thickness * 0.5), mid_r + thickness * 0.5, 24, 12)
 	ring.position = Vector3(pos.x, maxf(0.22, pos.y), pos.z)
 	ring.material_override = NprRigFactory.make_toon_mat(color, 0, 1.0, false, color.lightened(0.35), 0.75, color, 1.35)
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -377,6 +383,7 @@ func _on_player_dodged(origin: Vector3, dir: Vector3) -> void:
 		NprRigFactory.make_toon_mat(Color("#5ef2e1"), 0, 1.0, false, Color("#d4fff8"), 1.0, Color("#49e6d5"), 2.0),
 		Vector3(0.85, 1.65, 0.85)
 	)
+	ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_vfx_list.append({"node": ghost, "life": 0.24, "max_life": 0.24, "vel": -dir * 2.5, "grow": 0.8, "rise": 0.3})
 	_spawn_ring_vfx(Vector3(origin.x, 0.22, origin.z), 0.7, 0.95, Color("#6cf5e6"), 0.26, 4.5, 0.15)
 
@@ -386,10 +393,7 @@ func _on_player_parry_started(origin: Vector3, forward_dir: Vector3) -> void:
 		fwd = Vector3(0.0, 0.0, -1.0)
 	fwd = fwd.normalized()
 	var shield: MeshInstance3D = MeshInstance3D.new()
-	var stm: TorusMesh = TorusMesh.new()
-	stm.inner_radius = 0.72
-	stm.outer_radius = 0.96
-	shield.mesh = stm
+	shield.mesh = NprRigFactory.get_torus_mesh(0.72, 0.96, 24, 12)
 	shield.position = origin + fwd * 1.15
 	shield.rotation = Vector3(PI * 0.5, atan2(-fwd.x, -fwd.z), 0.0)
 	shield.material_override = NprRigFactory.make_toon_mat(Color("#7efcf0"), 0, 1.0, false, Color("#fff2b0"), 1.0, Color("#ffd859"), 1.9)
@@ -419,6 +423,7 @@ func _on_flight_wake(pos: Vector3, dir: Vector3) -> void:
 			Vector3(0.45, 0.22, 4.8)
 		)
 		ribbon.rotation.y = wake_yaw
+		ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_vfx_list.append({"node": ribbon, "life": 0.34, "max_life": 0.34, "vel": -hdir * 3.5, "grow": -0.35, "rise": -0.15})
 
 func _spawn_enemy_projectile(enemy: EnemyActor, origin: Vector3, dir: Vector3, speed: float, dmg: int, color: Color) -> void:
@@ -430,13 +435,12 @@ func _spawn_enemy_projectile(enemy: EnemyActor, origin: Vector3, dir: Vector3, s
 		Vector3.ZERO,
 		NprRigFactory.make_toon_mat(color.darkened(0.06), 0, 1.0, false, Color.WHITE, 0.85, color, 1.4)
 	)
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var halo: MeshInstance3D = MeshInstance3D.new()
-	var tm: TorusMesh = TorusMesh.new()
-	tm.inner_radius = 0.36
-	tm.outer_radius = 0.46
-	halo.mesh = tm
+	halo.mesh = NprRigFactory.get_torus_mesh(0.36, 0.46, 20, 10)
 	halo.material_override = NprRigFactory.make_toon_mat(color.lightened(0.25), 0, 1.0, false, Color.WHITE, 0.8, color, 1.15)
 	halo.rotation.x = PI * 0.5
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	orb_root.add_child(halo)
 	add_child(orb_root)
 	var hdir: Vector3 = Vector3(dir.x, 0.0, dir.z)
@@ -464,13 +468,12 @@ func _spawn_boss_projectile(pos: Vector3, dir: Vector3, speed: float, dmg: int, 
 		Vector3.ZERO,
 		NprRigFactory.make_toon_mat(color.darkened(0.08), 0, 1.0, false, Color("#ffe8a3"), 0.85, color, 1.45)
 	)
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var halo: MeshInstance3D = MeshInstance3D.new()
-	var tm: TorusMesh = TorusMesh.new()
-	tm.inner_radius = 0.58
-	tm.outer_radius = 0.72
-	halo.mesh = tm
+	halo.mesh = NprRigFactory.get_torus_mesh(0.58, 0.72, 20, 10)
 	halo.material_override = NprRigFactory.make_toon_mat(Color("#ffcf66"), 0, 1.0, false, Color.WHITE, 0.9, Color("#ffae33"), 1.25)
 	halo.rotation.x = PI * 0.5
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	orb_root.add_child(halo)
 	add_child(orb_root)
 	var hdir: Vector3 = Vector3(dir.x, 0.0, dir.z)
@@ -499,12 +502,10 @@ func _spawn_boss_telegraph(boss: EnemyActor, pattern: String, target_pos: Vector
 	match pattern:
 		"ground_slam":
 			var slam_warn: MeshInstance3D = MeshInstance3D.new()
-			var stm: TorusMesh = TorusMesh.new()
-			stm.inner_radius = maxf(0.4, radius - 0.42)
-			stm.outer_radius = radius
-			slam_warn.mesh = stm
+			slam_warn.mesh = NprRigFactory.get_torus_mesh(maxf(0.4, radius - 0.42), radius, 24, 12)
 			slam_warn.position = Vector3(target_pos.x, 0.14, target_pos.z)
 			slam_warn.material_override = NprRigFactory.make_toon_mat(color, 0, 1.0, false, Color("#ffdf88"), 0.9, color, 1.8)
+			slam_warn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(slam_warn)
 			_telegraphs.append({
 				"node": slam_warn,
@@ -525,12 +526,10 @@ func _spawn_boss_telegraph(boss: EnemyActor, pattern: String, target_pos: Vector
 					var off_r: float = _rng.randf_range(4.6, 6.8)
 					p_pos += Vector3(cos(ang) * off_r, 0.0, sin(ang) * off_r)
 				var warn: MeshInstance3D = MeshInstance3D.new()
-				var tm: TorusMesh = TorusMesh.new()
-				tm.inner_radius = maxf(0.4, radius * 0.72)
-				tm.outer_radius = radius
-				warn.mesh = tm
+				warn.mesh = NprRigFactory.get_torus_mesh(maxf(0.4, radius * 0.72), radius, 24, 12)
 				warn.position = Vector3(p_pos.x, 0.16, p_pos.z)
 				warn.material_override = NprRigFactory.make_toon_mat(color, 0, 1.0, false, Color.WHITE, 1.0, color, 2.2)
+				warn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				add_child(warn)
 				_telegraphs.append({
 					"node": warn,
@@ -551,6 +550,7 @@ func _spawn_boss_telegraph(boss: EnemyActor, pattern: String, target_pos: Vector
 				NprRigFactory.make_toon_mat(color, 0, 1.0, false, Color.WHITE, 1.0, color, 2.1)
 			)
 			lane.rotation.y = atan2(-fwd.x, -fwd.z)
+			lane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_telegraphs.append({
 				"node": lane,
 				"pos": Vector3(origin.x, 0.0, origin.z) + fwd * 1.8,
@@ -572,6 +572,7 @@ func _spawn_boss_telegraph(boss: EnemyActor, pattern: String, target_pos: Vector
 				NprRigFactory.make_toon_mat(color, 0, 1.0, false, Color("#ffdf88"), 1.0, color, 2.5)
 			)
 			c_lane.rotation.y = atan2(-fwd.x, -fwd.z)
+			c_lane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if boss != null and is_instance_valid(boss) and not boss.is_staggered():
 				boss.start_charge_dash(fwd, 26.0, 0.42)
 			_telegraphs.append({
@@ -589,21 +590,17 @@ func _spawn_boss_telegraph(boss: EnemyActor, pattern: String, target_pos: Vector
 		_:
 			# nova_ring: dual concentric rings + radial projectiles on detonation
 			var warn_outer: MeshInstance3D = MeshInstance3D.new()
-			var tmo: TorusMesh = TorusMesh.new()
-			tmo.inner_radius = maxf(0.5, radius - 0.55)
-			tmo.outer_radius = radius
-			warn_outer.mesh = tmo
+			warn_outer.mesh = NprRigFactory.get_torus_mesh(maxf(0.5, radius - 0.55), radius, 28, 12)
 			warn_outer.position = Vector3(target_pos.x, 0.16, target_pos.z)
 			warn_outer.material_override = NprRigFactory.make_toon_mat(color, 0, 1.0, false, Color.WHITE, 1.0, color, 2.2)
+			warn_outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(warn_outer)
 
 			var warn_inner: MeshInstance3D = MeshInstance3D.new()
-			var tmi: TorusMesh = TorusMesh.new()
-			tmi.inner_radius = maxf(0.3, radius * 0.46 - 0.35)
-			tmi.outer_radius = radius * 0.46
-			warn_inner.mesh = tmi
+			warn_inner.mesh = NprRigFactory.get_torus_mesh(maxf(0.3, radius * 0.46 - 0.35), radius * 0.46, 24, 12)
 			warn_inner.position = Vector3(0.0, 0.02, 0.0)
 			warn_inner.material_override = warn_outer.material_override
+			warn_inner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			warn_outer.add_child(warn_inner)
 
 			_telegraphs.append({
@@ -739,6 +736,23 @@ func _make_crescent_slash_mesh(inner_r: float, outer_r: float, arc_rad: float, b
 	var mesh: ArrayMesh = st.commit()
 	return mesh
 
+func _get_cached_crescent_mesh(inner_r: float, outer_r: float, arc_rad: float, peak_alpha: float = 0.92, segments: int = 24, reverse_sweep: bool = false) -> ArrayMesh:
+	var key: String = "%.2f|%.2f|%.3f|%.2f|%d|%s" % [inner_r, outer_r, arc_rad, peak_alpha, segments, str(reverse_sweep)]
+	if _crescent_mesh_cache.has(key):
+		return _crescent_mesh_cache[key] as ArrayMesh
+	var mesh: ArrayMesh = _make_crescent_slash_mesh(inner_r, outer_r, arc_rad, Color.WHITE, peak_alpha, segments, reverse_sweep)
+	_crescent_mesh_cache[key] = mesh
+	return mesh
+
+func _get_slash_material(tint_col: Color) -> StandardMaterial3D:
+	var key: String = tint_col.to_html(true)
+	if _slash_mat_cache.has(key):
+		return _slash_mat_cache[key] as StandardMaterial3D
+	var mat: StandardMaterial3D = _make_slash_material()
+	mat.albedo_color = Color(tint_col.r, tint_col.g, tint_col.b, 1.0)
+	_slash_mat_cache[key] = mat
+	return mat
+
 func _make_slash_material() -> StandardMaterial3D:
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -759,13 +773,12 @@ func handle_combo_attack(combo_step: int, origin: Vector3, forward_dir: Vector3)
 	var base_yaw: float = rad_to_deg(atan2(-forward_dir.x, -forward_dir.z))
 	var tilt: Vector3 = Vector3(12.0, base_yaw, -22.0) if combo_step == 0 else (Vector3(-10.0, base_yaw, 24.0) if combo_step == 1 else Vector3(5.0, base_yaw, 0.0))
 	var reverse_sw: bool = (combo_step == 1)
-	var slash_mat: StandardMaterial3D = _make_slash_material()
 
 	# Outer glowing crescent trail ribbon
 	var outer_arc: MeshInstance3D = MeshInstance3D.new()
 	var outer_span: float = deg_to_rad(195.0 if combo_step == 2 else 148.0)
-	outer_arc.mesh = _make_crescent_slash_mesh(1.55 + float(combo_step) * 0.28, 2.75 + float(combo_step) * 0.36, outer_span, trail_col, 0.88, 26, reverse_sw)
-	outer_arc.material_override = slash_mat
+	outer_arc.mesh = _get_cached_crescent_mesh(1.55 + float(combo_step) * 0.28, 2.75 + float(combo_step) * 0.36, outer_span, 0.88, 26, reverse_sw)
+	outer_arc.material_override = _get_slash_material(trail_col)
 	outer_arc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	outer_arc.position = origin + forward_dir * 0.55 + Vector3(0.0, 0.12, 0.0)
 	outer_arc.rotation_degrees = tilt
@@ -775,8 +788,8 @@ func handle_combo_attack(combo_step: int, origin: Vector3, forward_dir: Vector3)
 	# Inner bright blade edge ribbon
 	var inner_arc: MeshInstance3D = MeshInstance3D.new()
 	var inner_span: float = deg_to_rad(172.0 if combo_step == 2 else 128.0)
-	inner_arc.mesh = _make_crescent_slash_mesh(2.15 + float(combo_step) * 0.30, 2.68 + float(combo_step) * 0.35, inner_span, core_col, 0.96, 22, reverse_sw)
-	inner_arc.material_override = slash_mat
+	inner_arc.mesh = _get_cached_crescent_mesh(2.15 + float(combo_step) * 0.30, 2.68 + float(combo_step) * 0.35, inner_span, 0.96, 22, reverse_sw)
+	inner_arc.material_override = _get_slash_material(core_col)
 	inner_arc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	inner_arc.position = origin + forward_dir * 0.62 + Vector3(0.0, 0.18, 0.0)
 	inner_arc.rotation_degrees = tilt + Vector3(0.0, 8.0 if combo_step == 0 else -8.0, 0.0)
@@ -796,11 +809,10 @@ func handle_heavy_slash(charge_ratio: float, origin: Vector3, forward_dir: Vecto
 	var trail_col: Color = Color("#ffd052").lerp(w_glow, 0.62)
 	var core_col: Color = Color("#fff8d6").lerp(w_glow.lightened(0.45), 0.45)
 	var base_yaw: float = rad_to_deg(atan2(-forward_dir.x, -forward_dir.z))
-	var slash_mat: StandardMaterial3D = _make_slash_material()
 
 	var outer_arc: MeshInstance3D = MeshInstance3D.new()
-	outer_arc.mesh = _make_crescent_slash_mesh(2.15, 3.92, deg_to_rad(225.0), trail_col, 0.96, 32, false)
-	outer_arc.material_override = slash_mat
+	outer_arc.mesh = _get_cached_crescent_mesh(2.15, 3.92, deg_to_rad(225.0), 0.96, 32, false)
+	outer_arc.material_override = _get_slash_material(trail_col)
 	outer_arc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	outer_arc.position = origin + forward_dir * 0.85 + Vector3(0.0, 0.12, 0.0)
 	outer_arc.rotation_degrees = Vector3(8.0, base_yaw, -12.0)
@@ -808,8 +820,8 @@ func handle_heavy_slash(charge_ratio: float, origin: Vector3, forward_dir: Vecto
 	_vfx_list.append({"node": outer_arc, "life": 0.42, "max_life": 0.42, "grow": 1.35, "rise": 0.14, "fade_alpha": true})
 
 	var inner_arc: MeshInstance3D = MeshInstance3D.new()
-	inner_arc.mesh = _make_crescent_slash_mesh(2.85, 3.82, deg_to_rad(198.0), core_col, 1.0, 26, false)
-	inner_arc.material_override = slash_mat
+	inner_arc.mesh = _get_cached_crescent_mesh(2.85, 3.82, deg_to_rad(198.0), 1.0, 26, false)
+	inner_arc.material_override = _get_slash_material(core_col)
 	inner_arc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	inner_arc.position = origin + forward_dir * 0.95 + Vector3(0.0, 0.22, 0.0)
 	inner_arc.rotation_degrees = Vector3(8.0, base_yaw + 6.0, -10.0)
@@ -857,17 +869,16 @@ func handle_skill(skill_idx: int, origin: Vector3, forward_dir: Vector3) -> int:
 		if DisplayServer.get_name() != "headless":
 			XianxiaAudio.play_chime(0.85)
 		var lotus: MeshInstance3D = MeshInstance3D.new()
-		var t: TorusMesh = TorusMesh.new()
-		t.inner_radius = 1.6
-		t.outer_radius = 2.6
-		lotus.mesh = t
+		lotus.mesh = NprRigFactory.get_torus_mesh(1.6, 2.6, 24, 12)
 		lotus.position = Vector3(origin.x, 0.25, origin.z)
+		lotus.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		lotus.material_override = NprRigFactory.make_toon_mat(Color("#ff623d"), 0, 1.0, false, Color("#ffdc85"), 1.0, Color("#ff491c"), 2.8)
 		add_child(lotus)
 		_vfx_list.append({"node": lotus, "life": 0.68, "max_life": 0.68, "grow": 6.5, "rise": 0.8})
 		for i: int in range(6):
 			var ang: float = float(i) * TAU / 6.0
 			var petal: MeshInstance3D = NprRigFactory.add_sphere(self, 0.65, origin + Vector3(cos(ang) * 2.2, 0.2, sin(ang) * 2.2), lotus.material_override, Vector3(1.2, 2.1, 0.7))
+			petal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_vfx_list.append({"node": petal, "life": 0.55, "max_life": 0.55, "vel": Vector3(cos(ang) * 8.0, 2.0, sin(ang) * 8.0), "grow": 0.6, "rise": 0.0})
 		_check_breakable_props(origin, 9.5)
 		total_dmg += _apply_aoe_damage(origin, 9.5, 2.05 * (1.0 + GameState.get_school_bonus("fire")), 58)
@@ -880,10 +891,12 @@ func handle_skill(skill_idx: int, origin: Vector3, forward_dir: Vector3) -> int:
 		for e: EnemyActor in enemies.duplicate():
 			if is_instance_valid(e) and e.alive and e.global_position.distance_to(origin) < 20.0 and struck < 5:
 				var pillar: MeshInstance3D = NprRigFactory.add_cyl(self, 0.28, 0.52, 22.0, e.global_position + Vector3(0.0, 11.0, 0.0), bolt_mat, 10)
+				pillar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				_vfx_list.append({"node": pillar, "life": 0.42, "max_life": 0.42, "grow": 0.8, "rise": 0.0})
 				struck += 1
 		if struck == 0:
 			var p2: MeshInstance3D = NprRigFactory.add_cyl(self, 0.30, 0.58, 22.0, origin + forward_dir * 6.0 + Vector3(0.0, 11.0, 0.0), bolt_mat, 10)
+			p2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_vfx_list.append({"node": p2, "life": 0.42, "max_life": 0.42, "grow": 0.8, "rise": 0.0})
 		var c3: Vector3 = origin + forward_dir * 4.5
 		_check_breakable_props(c3, 13.5)
@@ -906,12 +919,10 @@ func handle_treasure_skill(origin: Vector3, _forward_dir: Vector3) -> int:
 	var total_dmg: int = 0
 	var ring_mat: ShaderMaterial = NprRigFactory.make_toon_mat(t_col, 0, 1.0, false, Color.WHITE, 1.0, t_col, 2.2)
 	var ring: MeshInstance3D = MeshInstance3D.new()
-	var tm: TorusMesh = TorusMesh.new()
-	tm.inner_radius = 2.0
-	tm.outer_radius = 2.8
-	ring.mesh = tm
+	ring.mesh = NprRigFactory.get_torus_mesh(2.0, 2.8, 24, 12)
 	ring.position = Vector3(origin.x, 0.35, origin.z)
 	ring.material_override = ring_mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ring)
 	_vfx_list.append({"node": ring, "life": 0.72, "max_life": 0.72, "grow": 10.5, "rise": 0.3})
 
@@ -1020,6 +1031,7 @@ func _spawn_impact_sparks(pos: Vector3, from_pos: Vector3, is_crit: bool) -> voi
 		var spd: float = _rng.randf_range(7.0, 12.0)
 		var spark: MeshInstance3D = NprRigFactory.add_sphere(self, 0.18 if is_crit else 0.14, pos + Vector3(0.0, 1.3, 0.0), spark_mat, Vector3(0.7, 0.7, 2.2))
 		spark.rotation.y = atan2(-d.x, -d.z)
+		spark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_vfx_list.append({"node": spark, "life": 0.22, "max_life": 0.22, "vel": d * spd + Vector3(0.0, _rng.randf_range(1.2, 3.2), 0.0), "grow": 0.0, "rise": 0.0})
 
 func _apply_aoe_damage(center: Vector3, radius: float, mult: float, poise_dmg: int = 12) -> int:
@@ -1181,14 +1193,23 @@ func _spawn_loot_beam(pos: Vector3, rarity: String) -> void:
 		NprRigFactory.make_toon_mat(col, 0, 1.0, false, col, 0.65, col, 1.05),
 		10
 	)
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_loot_beams.append({"node": beam, "pos": pos, "life": 18.0, "rarity": rarity})
 
 func get_radar_enemies() -> Array[Dictionary]:
-	var arr: Array[Dictionary] = []
+	_radar_enemies_cache.clear()
+	var idx: int = 0
 	for e: EnemyActor in enemies:
 		if is_instance_valid(e) and e.alive:
-			arr.append({"pos": Vector2(e.global_position.x, e.global_position.z), "is_boss": e.is_boss, "is_elite": e.is_elite})
-	return arr
+			if idx >= _radar_pool.size():
+				_radar_pool.append({"pos": Vector2.ZERO, "is_boss": false, "is_elite": false})
+			var d: Dictionary = _radar_pool[idx]
+			d["pos"] = Vector2(e.global_position.x, e.global_position.z)
+			d["is_boss"] = e.is_boss
+			d["is_elite"] = e.is_elite
+			_radar_enemies_cache.append(d)
+			idx += 1
+	return _radar_enemies_cache
 
 func _tick_stage_mechanics(delta: float) -> void:
 	if stage_builder == null or player == null:

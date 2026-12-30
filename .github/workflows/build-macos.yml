@@ -65,6 +65,7 @@ jobs:
           "$GODOT_BIN" --headless --path . --script res://tests/combat_ux_verify.gd
           "$GODOT_BIN" --headless --path . --script res://tests/ai_vfx_saves_verify.gd
           "$GODOT_BIN" --headless --path . --script res://tests/parry_alchemy_v6_verify.gd
+          "$GODOT_BIN" --headless --path . --script res://tests/perf_opt_v7_verify.gd
 
       - name: Export macOS Universal .app
         run: |
@@ -102,11 +103,19 @@ jobs:
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           cat <<'EOF' > /tmp/release_notes.md
-          ## 云剑鸣 Godot 4.8 · macOS 通用版（Apple Silicon + Intel）
+          ## 云剑鸣 Godot 4.8 · v0.7.0 macOS 通用版（Apple Silicon + Intel）
 
           - **引擎**：Godot 4.8-stable（GDScript · 原生 Metal Forward+ 渲染 · 零 .NET 依赖）
-          - **特色**：三渲二国风着色器、云深仙镇与宋元飞檐殿宇、沧溟听涛栈道与动态海面、御剑飞行、无迷雾小地图、5 位可交互镇中 NPC、12 章主线与 10 阶境界突破、三段剑斩与三大仙术、太古青龙影首领战、13 个 **VRoid / Blender `.glb` 零代码热替换槽位**。
-          - **数据同步**：直接导入自网页封版 `cloud-sword-chime` v7.2。
+          - **完整可玩内容**：
+            - **4 大界域 × 12 章主线与 12 位首领**（凡间界 / 魔渊界 / 仙灵界 / 太虚神界）、5 大试炼秘境（1–10 层）、5 档天道难度、10 阶境界突破、12 环主线任务、10 件本命法宝与 16 门神通。
+            - **31 个内置 3D `.glb` 国风模型**（含主角、飞剑、5 位镇中 NPC、殿宇牌坊、怪物与全部 12 位首领），并保留免重打包热替换槽位。
+            - **战斗与演出升级**：三段新月剑弧连斩、`X`/`L` 剑意弹反/格挡（弹幕反弹 + 反击剑波）、`K` 蓄力重斩（必破玄甲）、4 类首领预警招式、架势破防、首领水墨名号登场演出与斩杀慢镜头、7 阶武器品质剑气与流光。
+            - **青莲丹房、天气与存档**：洞府第 7 标签「青莲丹房」与战斗丹囊（`5/H`/`6`/`7`/`R`）、普通怪三类 AI 原型与四大精英词缀、4 界动态 `GPUParticles3D` 天气粒子、五声音阶程序化 BGM + 8 声道 SFX、3 档位独立存档。
+          - **v0.7.0 性能优化**：
+            - `NprRigFactory` 原语网格缓存解锁 GPU 硬件实例化；`AssetSlots` 归一化 GLB 原型缓存（实测二次生成约 `0.8ms`）+ 实体表面背面剔除着色器变体。
+            - 水面着色器转为不透明 Early-Z 通道；移除海面/远山/云层/光环/血条/掉落光柱/弹幕与瞬态 VFX 的无意义阴影投射。
+            - `CampaignPanel` 七标签按需惰性重建 + `StyleBoxFlat` 缓存；`XianxiaAudio` `WorkerThreadPool` 后台线程预热 6 首 BGM；`CombatSystem` 缓存新月剑弧 `ArrayMesh` 与小地图对象池。
+            - `GameHUD` 冷却/丹囊文本与主题差量刷新、小地图 `20Hz` 节流；`F9` 画质档位（流畅 / 均衡 / 极致）完整联动阴影、泛光与天气粒子密度。
 
           ### macOS 首次打开提示（未公证自签名应用）
           下载解压或从 `.dmg` 拖入「应用程序」后，如提示“已损坏/无法验证开发者”，请在终端执行一次：

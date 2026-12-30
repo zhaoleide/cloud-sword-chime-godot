@@ -5,8 +5,57 @@ const TOON_SHADER: Shader = preload("res://shaders/npr_toon.gdshader")
 const OUTLINE_SHADER: Shader = preload("res://shaders/toon_outline.gdshader")
 
 static var _mat_cache: Dictionary = {}
+static var _mesh_cache: Dictionary = {}
 static var _outline_mat: ShaderMaterial = null
 static var _cjk_font: SystemFont = null
+
+static func get_mesh_cache_size() -> int:
+	return _mesh_cache.size()
+
+static func get_box_mesh(size: Vector3) -> BoxMesh:
+	var key: String = "box|%.3f|%.3f|%.3f" % [size.x, size.y, size.z]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as BoxMesh
+	var box: BoxMesh = BoxMesh.new()
+	box.size = size
+	_mesh_cache[key] = box
+	return box
+
+static func get_cyl_mesh(top_r: float, bot_r: float, height: float, segments: int = 16) -> CylinderMesh:
+	var key: String = "cyl|%.3f|%.3f|%.3f|%d" % [top_r, bot_r, height, segments]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as CylinderMesh
+	var cyl: CylinderMesh = CylinderMesh.new()
+	cyl.top_radius = top_r
+	cyl.bottom_radius = bot_r
+	cyl.height = height
+	cyl.radial_segments = segments
+	_mesh_cache[key] = cyl
+	return cyl
+
+static func get_sphere_mesh(radius: float) -> SphereMesh:
+	var key: String = "sph|%.3f" % radius
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as SphereMesh
+	var sph: SphereMesh = SphereMesh.new()
+	sph.radius = radius
+	sph.height = radius * 2.0
+	sph.radial_segments = 16
+	sph.rings = 10
+	_mesh_cache[key] = sph
+	return sph
+
+static func get_torus_mesh(inner_r: float, outer_r: float, rings: int = 24, ring_segments: int = 12) -> TorusMesh:
+	var key: String = "tor|%.3f|%.3f|%d|%d" % [inner_r, outer_r, rings, ring_segments]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as TorusMesh
+	var torus: TorusMesh = TorusMesh.new()
+	torus.inner_radius = inner_r
+	torus.outer_radius = outer_r
+	torus.rings = rings
+	torus.ring_segments = ring_segments
+	_mesh_cache[key] = torus
+	return torus
 
 static func get_cjk_font() -> Font:
 	if _cjk_font == null:
@@ -83,9 +132,7 @@ static func add_box(
 	rot_deg: Vector3 = Vector3.ZERO
 ) -> MeshInstance3D:
 	var mi: MeshInstance3D = MeshInstance3D.new()
-	var box: BoxMesh = BoxMesh.new()
-	box.size = size
-	mi.mesh = box
+	mi.mesh = get_box_mesh(size)
 	mi.material_override = mat
 	mi.position = pos
 	mi.rotation_degrees = rot_deg
@@ -102,12 +149,7 @@ static func add_cyl(
 	segments: int = 16
 ) -> MeshInstance3D:
 	var mi: MeshInstance3D = MeshInstance3D.new()
-	var cyl: CylinderMesh = CylinderMesh.new()
-	cyl.top_radius = top_r
-	cyl.bottom_radius = bot_r
-	cyl.height = height
-	cyl.radial_segments = segments
-	mi.mesh = cyl
+	mi.mesh = get_cyl_mesh(top_r, bot_r, height, segments)
 	mi.material_override = mat
 	mi.position = pos
 	parent.add_child(mi)
@@ -121,12 +163,7 @@ static func add_sphere(
 	scale_vec: Vector3 = Vector3.ONE
 ) -> MeshInstance3D:
 	var mi: MeshInstance3D = MeshInstance3D.new()
-	var sph: SphereMesh = SphereMesh.new()
-	sph.radius = radius
-	sph.height = radius * 2.0
-	sph.radial_segments = 16
-	sph.rings = 10
-	mi.mesh = sph
+	mi.mesh = get_sphere_mesh(radius)
 	mi.material_override = mat
 	mi.position = pos
 	mi.scale = scale_vec
@@ -268,12 +305,7 @@ static func build_humanoid_rig(
 	body.add_child(aura_ring)
 	if is_hero:
 		var halo_mi: MeshInstance3D = MeshInstance3D.new()
-		var torus: TorusMesh = TorusMesh.new()
-		torus.inner_radius = 0.52
-		torus.outer_radius = 0.58
-		torus.rings = 28
-		torus.ring_segments = 12
-		halo_mi.mesh = torus
+		halo_mi.mesh = get_torus_mesh(0.52, 0.58, 28, 12)
 		halo_mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 		var halo_col: Color = Color("#72f0e0") if realm_tier < 2 else Color("#ffd464")
 		halo_mi.material_override = make_toon_mat(halo_col, 0, 1.0, false, halo_col, 0.8, halo_col, 0.95 + float(realm_tier) * 0.25)
@@ -347,10 +379,7 @@ static func _build_dragon_variant(
 	add_cyl(root, 0.02, 0.045, 1.85, Vector3(hx - 0.72, 4.62, -1.85), gold_mat, 6).rotation_degrees = Vector3(18.0, 0.0, 72.0)
 	add_cyl(root, 0.02, 0.045, 1.85, Vector3(hx + 0.72, 4.62, -1.85), gold_mat, 6).rotation_degrees = Vector3(18.0, 0.0, -72.0)
 	var ring: MeshInstance3D = MeshInstance3D.new()
-	var torus: TorusMesh = TorusMesh.new()
-	torus.inner_radius = 2.65
-	torus.outer_radius = 2.86
-	ring.mesh = torus
+	ring.mesh = get_torus_mesh(2.65, 2.86, 24, 12)
 	ring.position = Vector3(0.0, 3.6, 1.15)
 	ring.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 	ring.material_override = gold_mat
@@ -363,10 +392,7 @@ static func _build_dragon_variant(
 static func _add_boss_halo(root: Node3D, y_pos: float, z_pos: float, inner_r: float, outer_r: float, col: Color) -> void:
 	var halo_mat: ShaderMaterial = make_toon_mat(col, 0, 1.0, false, col.lightened(0.3), 0.9, col, 1.15, 0.55, 0.25)
 	var ring: MeshInstance3D = MeshInstance3D.new()
-	var torus: TorusMesh = TorusMesh.new()
-	torus.inner_radius = inner_r
-	torus.outer_radius = outer_r
-	ring.mesh = torus
+	ring.mesh = get_torus_mesh(inner_r, outer_r, 24, 12)
 	ring.position = Vector3(0.0, y_pos, z_pos)
 	ring.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 	ring.material_override = halo_mat
@@ -469,10 +495,7 @@ static func build_monster_rig(kind: String, scale_mult: float = 1.0) -> Node3D:
 			add_cyl(root, 0.52, 0.42, 1.1, Vector3(0.0, 3.45, 0.0), jade_mat, 12)
 			# Pearl collar & luminous chest lotus core
 			var collar_mi: MeshInstance3D = MeshInstance3D.new()
-			var c_torus: TorusMesh = TorusMesh.new()
-			c_torus.inner_radius = 0.42
-			c_torus.outer_radius = 0.52
-			collar_mi.mesh = c_torus
+			collar_mi.mesh = get_torus_mesh(0.42, 0.52, 24, 12)
 			collar_mi.position = Vector3(0.0, 3.92, 0.0)
 			collar_mi.material_override = gold_l
 			root.add_child(collar_mi)
@@ -811,8 +834,10 @@ static func build_karst_peak(height: float, radius: float, tint: Color) -> Node3
 	var root: Node3D = Node3D.new()
 	var rock_mat: ShaderMaterial = make_toon_mat(tint, 0, 1.0, false, Color(0.75, 0.90, 0.89), 0.25, Color.BLACK, 0.0, 0.0, 0.88)
 	var cap_mat: ShaderMaterial = make_toon_mat(Color("#3d7567"), 0, 1.0, false, Color(0.72, 0.94, 0.86), 0.32)
-	add_cyl(root, radius * 0.28, radius, height, Vector3(0.0, height * 0.5, 0.0), rock_mat, 7)
-	add_cyl(root, radius * 0.08, radius * 0.48, height * 0.22, Vector3(0.0, height * 0.92, 0.0), cap_mat, 7)
+	var p1: MeshInstance3D = add_cyl(root, radius * 0.28, radius, height, Vector3(0.0, height * 0.5, 0.0), rock_mat, 7)
+	p1.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var p2: MeshInstance3D = add_cyl(root, radius * 0.08, radius * 0.48, height * 0.22, Vector3(0.0, height * 0.92, 0.0), cap_mat, 7)
+	p2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return root
 
 static func build_arched_bridge(length: float, width: float) -> Node3D:
@@ -956,16 +981,15 @@ static func build_boss_bell_altar(boss_name: String, accent: Color) -> Node3D:
 static func build_mechanic_shrine(label_text: String, accent: Color) -> Node3D:
 	var root: Node3D = Node3D.new()
 	var glow_mat: ShaderMaterial = make_toon_mat(accent, 0, 1.0, false, accent.lightened(0.35), 1.0, accent, 1.35)
-	var torus: TorusMesh = TorusMesh.new()
-	torus.inner_radius = 2.6
-	torus.outer_radius = 3.05
 	var mi: MeshInstance3D = MeshInstance3D.new()
-	mi.mesh = torus
+	mi.mesh = get_torus_mesh(2.6, 3.05, 24, 12)
 	mi.position = Vector3(0.0, 0.16, 0.0)
 	mi.material_override = glow_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
 	var disc: MeshInstance3D = add_cyl(root, 2.35, 2.35, 0.08, Vector3(0.0, 0.08, 0.0), make_toon_mat(accent.darkened(0.35), 0, 1.0, false, accent, 0.7, accent, 0.48), 20)
 	disc.name = "Disc"
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var lbl: Label3D = make_label_3d(label_text, Vector3(0.0, 2.8, 0.0), 0.008, Color("#e8fffb"), 30)
 	root.add_child(lbl)
 	return root
@@ -973,13 +997,11 @@ static func build_mechanic_shrine(label_text: String, accent: Color) -> Node3D:
 static func build_return_portal(label_text: String, accent: Color) -> Node3D:
 	var root: Node3D = Node3D.new()
 	var ring_mat: ShaderMaterial = make_toon_mat(accent, 0, 1.0, false, Color("#d4fff9"), 1.0, accent, 1.65)
-	var torus: TorusMesh = TorusMesh.new()
-	torus.inner_radius = 2.2
-	torus.outer_radius = 2.55
 	var mi: MeshInstance3D = MeshInstance3D.new()
-	mi.mesh = torus
+	mi.mesh = get_torus_mesh(2.2, 2.55, 24, 12)
 	mi.position = Vector3(0.0, 2.6, 0.0)
 	mi.material_override = ring_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
 	add_cyl(root, 2.8, 3.2, 0.32, Vector3(0.0, 0.16, 0.0), make_toon_mat(Color("#dad4c6"), 1, 0.9, true), 16)
 	var lbl: Label3D = make_label_3d(label_text, Vector3(0.0, 5.9, 0.0), 0.010, Color("#d8fff9"), 36)
