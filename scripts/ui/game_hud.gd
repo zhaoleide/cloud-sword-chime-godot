@@ -99,6 +99,7 @@ var _dmg_layer: Control = null
 var _dmg_popups: Array[Dictionary] = []
 
 var _radar_ctrl: _MiniRadar = null
+var _radar_accum: float = 0.05
 var _fps_accum: float = 0.0
 var _fps_frames: int = 0
 var _fps_val: int = 60
@@ -1262,6 +1263,10 @@ func refresh_hud() -> void:
 			_combat_ref.active_boss != null
 		)
 
+func _set_label_text_if_changed(lbl: Label, txt: String) -> void:
+	if lbl != null and lbl.text != txt:
+		lbl.text = txt
+
 func _process(delta: float) -> void:
 	_fps_accum += delta
 	_fps_frames += 1
@@ -1288,24 +1293,27 @@ func _process(delta: float) -> void:
 	if _player_ref != null:
 		for i: int in range(_skill_cd_lbls.size()):
 			var cd: float = _player_ref.get_skill_cooldown(i)
-			_skill_cd_lbls[i].text = ("%.1fs" % cd) if cd > 0.05 else ""
+			_set_label_text_if_changed(_skill_cd_lbls[i], ("%.1fs" % cd) if cd > 0.05 else "")
 		if _heavy_cd_lbl != null:
 			var hcd: float = _player_ref.get_heavy_cooldown()
-			_heavy_cd_lbl.text = ("%.1fs" % hcd) if hcd > 0.05 else ""
+			_set_label_text_if_changed(_heavy_cd_lbl, ("%.1fs" % hcd) if hcd > 0.05 else "")
 		if _parry_cd_lbl != null:
 			var pcd: float = _player_ref.get_parry_cooldown()
-			_parry_cd_lbl.text = ("%.1fs" % pcd) if pcd > 0.05 else ""
+			_set_label_text_if_changed(_parry_cd_lbl, ("%.1fs" % pcd) if pcd > 0.05 else "")
 		if _treasure_cd_lbl != null:
 			var tcd: float = _player_ref.get_treasure_cooldown()
-			_treasure_cd_lbl.text = ("%.1fs" % tcd) if tcd > 0.05 else ""
+			_set_label_text_if_changed(_treasure_cd_lbl, ("%.1fs" % tcd) if tcd > 0.05 else "")
 		if _dodge_cd_lbl != null:
 			var dcd: float = _player_ref.get_dodge_cooldown()
-			_dodge_cd_lbl.text = ("%.1fs" % dcd) if dcd > 0.05 else ""
+			_set_label_text_if_changed(_dodge_cd_lbl, ("%.1fs" % dcd) if dcd > 0.05 else "")
 		if _radar_ctrl != null:
-			_radar_ctrl.player_pos = Vector2(_player_ref.global_position.x, _player_ref.global_position.z)
-			if _combat_ref != null:
-				_radar_ctrl.enemies = _combat_ref.get_radar_enemies()
-			_radar_ctrl.queue_redraw()
+			_radar_accum += delta
+			if _radar_accum >= 0.05:
+				_radar_accum = 0.0
+				_radar_ctrl.player_pos = Vector2(_player_ref.global_position.x, _player_ref.global_position.z)
+				if _combat_ref != null:
+					_radar_ctrl.enemies = _combat_ref.get_radar_enemies()
+				_radar_ctrl.queue_redraw()
 
 	for cid_v: Variant in _pill_dock_cards.keys():
 		var cid: String = str(cid_v)
@@ -1315,18 +1323,35 @@ func _process(delta: float) -> void:
 		var cnt: int = GameState.get_consumable_count(cid)
 		var ccd: float = _combat_ref.get_consumable_cooldown(cid) if _combat_ref != null else 0.0
 		var ward_rem: float = _combat_ref.get_ward_remaining() if (_combat_ref != null and cid == "ward_talisman") else 0.0
-		if st_lbl != null:
-			if ward_rem > 0.05:
-				st_lbl.text = "护体 %.1fs" % ward_rem
-				st_lbl.add_theme_color_override("font_color", Color("#ffe066"))
-			elif ccd > 0.05:
-				st_lbl.text = "×%d %.1fs" % [cnt, ccd]
-				st_lbl.add_theme_color_override("font_color", Color("#9ab0ad"))
-			else:
-				st_lbl.text = "×%d" % cnt
-				st_lbl.add_theme_color_override("font_color", Color("#ffe07a") if cnt > 0 else Color("#ff8a7a"))
-		if card_n != null:
-			card_n.modulate.a = 1.0 if (cnt > 0 or ward_rem > 0.05) else 0.55
+		var new_txt: String = ""
+		var new_mode: String = ""
+		var new_col: Color = Color("#ffe07a")
+		var new_alpha: float = 1.0 if (cnt > 0 or ward_rem > 0.05) else 0.55
+		if ward_rem > 0.05:
+			new_txt = "护体 %.1fs" % ward_rem
+			new_mode = "ward"
+			new_col = Color("#ffe066")
+		elif ccd > 0.05:
+			new_txt = "×%d %.1fs" % [cnt, ccd]
+			new_mode = "cd"
+			new_col = Color("#9ab0ad")
+		elif cnt > 0:
+			new_txt = "×%d" % cnt
+			new_mode = "ready"
+			new_col = Color("#ffe07a")
+		else:
+			new_txt = "×%d" % cnt
+			new_mode = "empty"
+			new_col = Color("#ff8a7a")
+		if st_lbl != null and str(entry.get("last_txt", "")) != new_txt:
+			st_lbl.text = new_txt
+			entry["last_txt"] = new_txt
+		if str(entry.get("last_mode", "")) != new_mode:
+			entry["last_mode"] = new_mode
+			if st_lbl != null:
+				st_lbl.add_theme_color_override("font_color", new_col)
+			if card_n != null:
+				card_n.modulate.a = new_alpha
 
 	var cam: Camera3D = _cam_ref.get_camera() if _cam_ref != null else null
 	for i: int in range(_dmg_popups.size() - 1, -1, -1):

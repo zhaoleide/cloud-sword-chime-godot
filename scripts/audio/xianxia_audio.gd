@@ -13,6 +13,8 @@ var _bgm_muted: bool = false
 var _current_mood: String = ""
 var _bgm_cache: Dictionary = {}
 var _sfx_cache: Dictionary = {}
+var _bgm_mutex: Mutex = Mutex.new()
+var _prewarm_task_id: int = -1
 
 func _ready() -> void:
 	if DisplayServer.get_name() == "headless":
@@ -25,6 +27,29 @@ func _ready() -> void:
 	_bgm_player = AudioStreamPlayer.new()
 	_bgm_player.volume_db = -17.0
 	add_child(_bgm_player)
+	_prewarm_core_sfx()
+	_prewarm_task_id = WorkerThreadPool.add_task(_prewarm_bgm_worker, false, "XianxiaBGMPrewarm")
+
+func _exit_tree() -> void:
+	if _prewarm_task_id != -1:
+		WorkerThreadPool.wait_for_task_completion(_prewarm_task_id)
+		_prewarm_task_id = -1
+
+func _prewarm_core_sfx() -> void:
+	_cached_tone("slash_0", 240.0, 0.13, 0.24, "whoosh", 88.0)
+	_cached_tone("slash_1", 305.0, 0.13, 0.24, "whoosh", 88.0)
+	_cached_tone("slash_2", 370.0, 0.13, 0.24, "whoosh", 88.0)
+	_cached_tone("hit_crit", 520.0, 0.20, 0.34, "chime", 260.0)
+	_cached_tone("hit_norm", 190.0, 0.11, 0.26, "whoosh", 72.0)
+	_cached_tone("dodge", 420.0, 0.16, 0.20, "whoosh", 180.0)
+	_cached_tone("parry", 880.0, 0.36, 0.38, "shatter")
+	_cached_tone("guard", 320.0, 0.15, 0.26, "whoosh", 135.0)
+	_cached_tone("heavy_slash", 215.0, 0.30, 0.36, "noise_boom", 56.0)
+	_cached_tone("pill_use", 523.25, 0.38, 0.30, "arp_up")
+
+func _prewarm_bgm_worker() -> void:
+	for m: String in VALID_MOODS:
+		_get_or_build_bgm(m)
 
 func is_sfx_muted() -> bool:
 	return _sfx_muted
@@ -245,8 +270,21 @@ func _build_tone(freq: float, dur: float, amp: float, mode: String, freq_end: fl
 # ---------------------------------------------------------------------------
 
 func _get_or_build_bgm(mood: String) -> AudioStreamWAV:
+	_bgm_mutex.lock()
 	if _bgm_cache.has(mood):
-		return _bgm_cache[mood] as AudioStreamWAV
+		var cached: AudioStreamWAV = _bgm_cache[mood] as AudioStreamWAV
+		_bgm_mutex.unlock()
+		return cached
+	_bgm_mutex.unlock()
+	var wav: AudioStreamWAV = _synthesize_bgm_wav(mood)
+	_bgm_mutex.lock()
+	if not _bgm_cache.has(mood):
+		_bgm_cache[mood] = wav
+	var out: AudioStreamWAV = _bgm_cache[mood] as AudioStreamWAV
+	_bgm_mutex.unlock()
+	return out
+
+func _synthesize_bgm_wav(mood: String) -> AudioStreamWAV:
 	var sr: int = 16000
 	var dur: float = 8.0
 	var frames: int = int(sr * dur)
@@ -341,5 +379,4 @@ func _get_or_build_bgm(mood: String) -> AudioStreamWAV:
 	wav.loop_begin = 0
 	wav.loop_end = frames
 	wav.data = data
-	_bgm_cache[mood] = wav
 	return wav

@@ -103,6 +103,7 @@ func _build_ground_and_ocean() -> void:
 	w_mat.shader = WATER_SHADER
 	w_mat.set_shader_parameter("shore_edge_x", 26.0)
 	water_mi.material_override = w_mat
+	water_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water_mi)
 
 func _build_town_architecture() -> void:
@@ -160,14 +161,13 @@ func _build_town_architecture() -> void:
 		Color("#5ef2e1"), 0, 1.0, false, Color("#c7fffa"), 1.0, Color("#33dfd0"), 1.75
 	)
 	var t_mesh: MeshInstance3D = MeshInstance3D.new()
-	var torus: TorusMesh = TorusMesh.new()
-	torus.inner_radius = 2.65
-	torus.outer_radius = 3.05
-	t_mesh.mesh = torus
+	t_mesh.mesh = NprRigFactory.get_torus_mesh(2.65, 3.05, 28, 12)
 	t_mesh.material_override = ring_mat
+	t_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	spirit_array_ring.add_child(t_mesh)
 	var inner_disc: MeshInstance3D = NprRigFactory.add_cyl(spirit_array_ring, 2.2, 2.2, 0.06, Vector3.ZERO, NprRigFactory.make_toon_mat(Color("#258988"), 0, 1.0, false, Color("#73fff2"), 0.8, Color("#1da19c"), 0.85), 24)
 	inner_disc.position.y = -0.04
+	inner_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(spirit_array_ring)
 
 	# Flanking courtyard lanterns
@@ -232,12 +232,9 @@ func _build_trial_grounds() -> void:
 	boss_altar_ring = Node3D.new()
 	boss_altar_ring.position = Vector3(0.0, 0.14, 76.0)
 	var b_torus: MeshInstance3D = MeshInstance3D.new()
-	var tm: TorusMesh = TorusMesh.new()
-	tm.inner_radius = 9.5
-	tm.outer_radius = 10.2
-	tm.rings = 40
-	b_torus.mesh = tm
+	b_torus.mesh = NprRigFactory.get_torus_mesh(9.5, 10.2, 40, 12)
 	b_torus.material_override = NprRigFactory.make_toon_mat(Color("#e8b648"), 0, 1.0, false, Color("#fff3bd"), 1.0, Color("#d49926"), 1.45)
+	b_torus.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	boss_altar_ring.add_child(b_torus)
 	add_child(boss_altar_ring)
 	radar_landmarks.append({"pos": Vector2(0.0, 76.0), "color": Color("#ff5b47"), "label": "首领祭坛"})
@@ -281,7 +278,8 @@ func _build_scenic_karst_ring() -> void:
 		var ang: float = float(c) * TAU / 8.0
 		var r: float = 110.0 + float(c % 2) * 38.0
 		var cy: float = 42.0 + float(c % 3) * 10.0
-		NprRigFactory.add_sphere(self, 9.5, Vector3(cos(ang) * r, cy, sin(ang) * r), cloud_mat, Vector3(2.4, 0.42, 1.3))
+		var c_mi: MeshInstance3D = NprRigFactory.add_sphere(self, 9.5, Vector3(cos(ang) * r, cy, sin(ang) * r), cloud_mat, Vector3(2.4, 0.42, 1.3))
+		c_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _spawn_npcs() -> void:
 	npc_nodes.clear()
@@ -318,12 +316,10 @@ func _spawn_npcs() -> void:
 		holder.add_child(lbl)
 		# Subtle jade ground halo beneath NPC
 		var halo: MeshInstance3D = MeshInstance3D.new()
-		var t: TorusMesh = TorusMesh.new()
-		t.inner_radius = 0.72
-		t.outer_radius = 0.84
-		halo.mesh = t
+		halo.mesh = NprRigFactory.get_torus_mesh(0.72, 0.84, 24, 12)
 		halo.position = Vector3(0.0, 0.08, 0.0)
 		halo.material_override = NprRigFactory.make_toon_mat(trim_col, 0, 1.0, false, trim_col, 0.8, trim_col, 0.85)
+		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(halo)
 
 		add_child(holder)

@@ -9,6 +9,8 @@ signal breakthrough_requested
 signal boss_summon_requested
 signal consumable_use_requested(cid: String)
 
+const TAB_COUNT: int = 7
+
 var _tabs: TabContainer = null
 var _font: Font = null
 var _return_btn: Button = null
@@ -24,6 +26,10 @@ var _alchemy_vbox: VBoxContainer = null
 var _realm_info_lbl: RichTextLabel = null
 var _slots_info_lbl: RichTextLabel = null
 var _save_slot_btns: Array[Button] = []
+
+var _dirty_tabs: Array[bool] = [true, true, true, true, true, true, true]
+var _tab_rebuild_counts: Array[int] = [0, 0, 0, 0, 0, 0, 0]
+var _style_cache: Dictionary = {}
 
 func setup(font: Font) -> void:
 	_font = font
@@ -83,7 +89,7 @@ func setup(font: Font) -> void:
 	_alchemy_vbox = _add_scroll_tab("青莲丹房")
 	_build_realm_and_slots_tab()
 
-	_tabs.tab_changed.connect(func(_idx: int) -> void: refresh())
+	_tabs.tab_changed.connect(_on_tab_changed)
 	GameState.consumables_changed.connect(func() -> void:
 		if visible:
 			refresh()
@@ -189,29 +195,67 @@ func _build_realm_and_slots_tab() -> void:
 	)
 	foot.add_child(boss_b)
 
+func get_tab_rebuild_count(idx: int) -> int:
+	if idx < 0 or idx >= TAB_COUNT:
+		return 0
+	return _tab_rebuild_counts[idx]
+
+func is_tab_dirty(idx: int) -> bool:
+	if idx < 0 or idx >= TAB_COUNT:
+		return false
+	return _dirty_tabs[idx]
+
+func _on_tab_changed(idx: int) -> void:
+	_ensure_tab_built(idx)
+
+func _ensure_tab_built(tab_idx: int) -> void:
+	var idx: int = clampi(tab_idx, 0, TAB_COUNT - 1)
+	if not _dirty_tabs[idx]:
+		return
+	_dirty_tabs[idx] = false
+	_tab_rebuild_counts[idx] += 1
+	match idx:
+		0:
+			_rebuild_campaign_tab()
+		1:
+			_rebuild_secret_tab()
+		2:
+			_rebuild_forge_tab()
+		3:
+			_rebuild_arts_tab()
+		4:
+			_rebuild_treasure_tab()
+		5:
+			_rebuild_alchemy_tab()
+		6:
+			_refresh_realm_tab()
+
 func open_tab(tab_idx: int) -> void:
 	if _tabs != null:
-		_tabs.current_tab = clampi(tab_idx, 0, _tabs.get_tab_count() - 1)
-	refresh()
+		var clamped: int = clampi(tab_idx, 0, _tabs.get_tab_count() - 1)
+		_tabs.current_tab = clamped
+		_ensure_tab_built(clamped)
+	else:
+		refresh()
 
 func refresh() -> void:
 	if _tabs == null:
 		return
 	if _return_btn != null:
 		_return_btn.visible = GameState.current_mode != "town"
-	_rebuild_campaign_tab()
-	_rebuild_secret_tab()
-	_rebuild_forge_tab()
-	_rebuild_arts_tab()
-	_rebuild_treasure_tab()
-	_rebuild_alchemy_tab()
-	_refresh_realm_tab()
+	for i: int in range(TAB_COUNT):
+		_dirty_tabs[i] = true
+	_ensure_tab_built(_tabs.current_tab)
 
 func _clear_children(node: Node) -> void:
 	for c: Node in node.get_children():
+		node.remove_child(c)
 		c.queue_free()
 
 func _make_style(bg: Color, border: Color, radius: int = 8, margin: int = 8) -> StyleBoxFlat:
+	var key: String = "%s|%s|%d|%d" % [bg.to_html(true), border.to_html(true), radius, margin]
+	if _style_cache.has(key):
+		return _style_cache[key] as StyleBoxFlat
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
@@ -221,6 +265,7 @@ func _make_style(bg: Color, border: Color, radius: int = 8, margin: int = 8) -> 
 	sb.content_margin_right = margin
 	sb.content_margin_top = margin
 	sb.content_margin_bottom = margin
+	_style_cache[key] = sb
 	return sb
 
 func _style_btn(b: Button, accent: Color = Color("#246b67")) -> void:

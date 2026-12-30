@@ -51,6 +51,9 @@ var _flight_trail_cd: float = 0.0
 var _visual_root: Node3D = null
 var _rig: Dictionary = {}
 var _shader_mats: Array[ShaderMaterial] = []
+var _mat_remap: Dictionary = {}
+var _last_flash_val: float = -1.0
+var _last_flash_col: Color = Color(-1.0, -1.0, -1.0, -1.0)
 var _held_sword_node: Node3D = null
 var _fly_sword_node: Node3D = null
 var _weapon_aura_node: Node3D = null
@@ -74,12 +77,7 @@ func _build_aura_ring_node(realm_tier: int) -> Node3D:
 	var aura_ring: Node3D = Node3D.new()
 	aura_ring.position = Vector3(0.0, 1.38, 0.34)
 	var halo_mi: MeshInstance3D = MeshInstance3D.new()
-	var torus: TorusMesh = TorusMesh.new()
-	torus.inner_radius = 0.52
-	torus.outer_radius = 0.58
-	torus.rings = 28
-	torus.ring_segments = 12
-	halo_mi.mesh = torus
+	halo_mi.mesh = NprRigFactory.get_torus_mesh(0.52, 0.58, 28, 12)
 	halo_mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 	var halo_col: Color = Color("#72f0e0") if realm_tier < 2 else Color("#ffd464")
 	halo_mi.material_override = NprRigFactory.make_toon_mat(halo_col, 0, 1.0, false, halo_col, 0.8, halo_col, 0.95 + float(realm_tier) * 0.25)
@@ -195,6 +193,8 @@ func _rebuild_visuals() -> void:
 			_fly_sword_node = fs
 		_held_sword_node = _visual_root.find_child("HeldSword", true, false) as Node3D
 	_shader_mats.clear()
+	_mat_remap.clear()
+	_last_flash_val = -1.0
 	if _visual_root != null:
 		_collect_shader_mats(_visual_root, _rig.get("aura_ring") as Node)
 	apply_weapon_rarity_visuals(GameState.get_equipped_weapon_rarity())
@@ -298,20 +298,32 @@ func _collect_shader_mats(node: Node, skip_subtree: Node = null) -> void:
 		var mi: MeshInstance3D = node as MeshInstance3D
 		if mi.material_override is ShaderMaterial:
 			var sm: ShaderMaterial = mi.material_override as ShaderMaterial
-			if sm.shader != null and sm.shader.resource_path.contains("npr_toon") and not _shader_mats.has(sm):
-				_shader_mats.append(sm)
+			if sm.shader != null and sm.shader.resource_path.contains("npr_toon"):
+				if not _mat_remap.has(sm):
+					var dup: ShaderMaterial = sm.duplicate() as ShaderMaterial
+					_mat_remap[sm] = dup
+					_shader_mats.append(dup)
+				mi.material_override = _mat_remap[sm] as ShaderMaterial
 		if mi.mesh != null:
 			for s_idx: int in range(mi.mesh.get_surface_count()):
 				var surf_m: Material = mi.get_surface_override_material(s_idx)
 				if surf_m is ShaderMaterial:
 					var sm2: ShaderMaterial = surf_m as ShaderMaterial
-					if sm2.shader != null and sm2.shader.resource_path.contains("npr_toon") and not _shader_mats.has(sm2):
-						_shader_mats.append(sm2)
+					if sm2.shader != null and sm2.shader.resource_path.contains("npr_toon"):
+						if not _mat_remap.has(sm2):
+							var dup2: ShaderMaterial = sm2.duplicate() as ShaderMaterial
+							_mat_remap[sm2] = dup2
+							_shader_mats.append(dup2)
+						mi.set_surface_override_material(s_idx, _mat_remap[sm2] as ShaderMaterial)
 	for child: Node in node.get_children():
 		_collect_shader_mats(child, skip_subtree)
 
 func _set_hit_flash(val: float, col: Color = Color("#ff7b6b")) -> void:
 	var clamped: float = clampf(val, 0.0, 1.0)
+	if absf(clamped - _last_flash_val) < 0.001 and (clamped <= 0.001 or col.is_equal_approx(_last_flash_col)):
+		return
+	_last_flash_val = clamped
+	_last_flash_col = col
 	for sm: ShaderMaterial in _shader_mats:
 		if sm != null:
 			sm.set_shader_parameter("hit_flash", clamped)
