@@ -7,6 +7,9 @@ signal secret_realm_enter_requested(realm_id: String, tier: int)
 signal return_to_town_requested
 signal breakthrough_requested
 signal boss_summon_requested
+signal consumable_use_requested(cid: String)
+
+const TAB_COUNT: int = 7
 
 var _tabs: TabContainer = null
 var _font: Font = null
@@ -19,8 +22,14 @@ var _secret_vbox: VBoxContainer = null
 var _forge_vbox: VBoxContainer = null
 var _arts_vbox: VBoxContainer = null
 var _treasure_vbox: VBoxContainer = null
+var _alchemy_vbox: VBoxContainer = null
 var _realm_info_lbl: RichTextLabel = null
 var _slots_info_lbl: RichTextLabel = null
+var _save_slot_btns: Array[Button] = []
+
+var _dirty_tabs: Array[bool] = [true, true, true, true, true, true, true]
+var _tab_rebuild_counts: Array[int] = [0, 0, 0, 0, 0, 0, 0]
+var _style_cache: Dictionary = {}
 
 func setup(font: Font) -> void:
 	_font = font
@@ -74,12 +83,17 @@ func setup(font: Font) -> void:
 
 	_campaign_vbox = _add_scroll_tab("十二章出征")
 	_secret_vbox = _add_scroll_tab("五大秘境")
-	_forge_vbox = _add_scroll_tab("炼器强化")
+	_forge_vbox = _add_scroll_tab("炼器与背包")
 	_arts_vbox = _add_scroll_tab("藏经神通")
 	_treasure_vbox = _add_scroll_tab("本命法宝")
+	_alchemy_vbox = _add_scroll_tab("青莲丹房")
 	_build_realm_and_slots_tab()
 
-	_tabs.tab_changed.connect(func(_idx: int) -> void: refresh())
+	_tabs.tab_changed.connect(_on_tab_changed)
+	GameState.consumables_changed.connect(func() -> void:
+		if visible:
+			refresh()
+	)
 	refresh()
 
 func _add_scroll_tab(tab_name: String) -> VBoxContainer:
@@ -124,12 +138,32 @@ func _build_realm_and_slots_tab() -> void:
 	foot.add_theme_constant_override("separation", 8)
 	page.add_child(foot)
 
+	var slot_lbl: Label = Label.new()
+	slot_lbl.text = "存档槽："
+	slot_lbl.add_theme_font_size_override("font_size", 13)
+	slot_lbl.add_theme_color_override("font_color", Color("#25211a"))
+	foot.add_child(slot_lbl)
+
+	for s_idx: int in range(1, GameState.MAX_SAVE_SLOTS + 1):
+		var sp_b: Button = Button.new()
+		sp_b.text = "档%d" % s_idx
+		sp_b.custom_minimum_size = Vector2(46, 32)
+		var cap_s: int = s_idx
+		_style_btn(sp_b, Color("#1e625e") if s_idx == GameState.active_save_slot else Color("#70685b"))
+		sp_b.pressed.connect(func() -> void:
+			GameState.select_save_slot(cap_s)
+			refresh()
+		)
+		foot.add_child(sp_b)
+		_save_slot_btns.append(sp_b)
+
 	var save_b: Button = Button.new()
 	save_b.text = "手动存档"
 	_style_btn(save_b, Color("#246b67"))
 	save_b.pressed.connect(func() -> void:
 		if GameState.save_game():
-			GameState.notice_requested.emit("仙途存档已写入本地")
+			GameState.notice_requested.emit("仙途存档已写入档位 %d" % GameState.active_save_slot)
+			refresh()
 	)
 	foot.add_child(save_b)
 
@@ -138,7 +172,7 @@ func _build_realm_and_slots_tab() -> void:
 	_style_btn(load_b, Color("#3b6e8c"))
 	load_b.pressed.connect(func() -> void:
 		if GameState.load_game():
-			GameState.notice_requested.emit("已读取存档进度")
+			GameState.notice_requested.emit("已读取档位 %d 存档进度" % GameState.active_save_slot)
 			refresh()
 	)
 	foot.add_child(load_b)
@@ -161,28 +195,67 @@ func _build_realm_and_slots_tab() -> void:
 	)
 	foot.add_child(boss_b)
 
+func get_tab_rebuild_count(idx: int) -> int:
+	if idx < 0 or idx >= TAB_COUNT:
+		return 0
+	return _tab_rebuild_counts[idx]
+
+func is_tab_dirty(idx: int) -> bool:
+	if idx < 0 or idx >= TAB_COUNT:
+		return false
+	return _dirty_tabs[idx]
+
+func _on_tab_changed(idx: int) -> void:
+	_ensure_tab_built(idx)
+
+func _ensure_tab_built(tab_idx: int) -> void:
+	var idx: int = clampi(tab_idx, 0, TAB_COUNT - 1)
+	if not _dirty_tabs[idx]:
+		return
+	_dirty_tabs[idx] = false
+	_tab_rebuild_counts[idx] += 1
+	match idx:
+		0:
+			_rebuild_campaign_tab()
+		1:
+			_rebuild_secret_tab()
+		2:
+			_rebuild_forge_tab()
+		3:
+			_rebuild_arts_tab()
+		4:
+			_rebuild_treasure_tab()
+		5:
+			_rebuild_alchemy_tab()
+		6:
+			_refresh_realm_tab()
+
 func open_tab(tab_idx: int) -> void:
 	if _tabs != null:
-		_tabs.current_tab = clampi(tab_idx, 0, _tabs.get_tab_count() - 1)
-	refresh()
+		var clamped: int = clampi(tab_idx, 0, _tabs.get_tab_count() - 1)
+		_tabs.current_tab = clamped
+		_ensure_tab_built(clamped)
+	else:
+		refresh()
 
 func refresh() -> void:
 	if _tabs == null:
 		return
 	if _return_btn != null:
 		_return_btn.visible = GameState.current_mode != "town"
-	_rebuild_campaign_tab()
-	_rebuild_secret_tab()
-	_rebuild_forge_tab()
-	_rebuild_arts_tab()
-	_rebuild_treasure_tab()
-	_refresh_realm_tab()
+	for i: int in range(TAB_COUNT):
+		_dirty_tabs[i] = true
+	_ensure_tab_built(_tabs.current_tab)
 
 func _clear_children(node: Node) -> void:
 	for c: Node in node.get_children():
+		node.remove_child(c)
 		c.queue_free()
 
 func _make_style(bg: Color, border: Color, radius: int = 8, margin: int = 8) -> StyleBoxFlat:
+	var key: String = "%s|%s|%d|%d" % [bg.to_html(true), border.to_html(true), radius, margin]
+	if _style_cache.has(key):
+		return _style_cache[key] as StyleBoxFlat
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
@@ -192,6 +265,7 @@ func _make_style(bg: Color, border: Color, radius: int = 8, margin: int = 8) -> 
 	sb.content_margin_right = margin
 	sb.content_margin_top = margin
 	sb.content_margin_bottom = margin
+	_style_cache[key] = sb
 	return sb
 
 func _style_btn(b: Button, accent: Color = Color("#246b67")) -> void:
@@ -402,9 +476,10 @@ func _rebuild_secret_tab() -> void:
 
 func _rebuild_forge_tab() -> void:
 	_clear_children(_forge_vbox)
+	_forge_vbox.add_theme_constant_override("separation", 5)
 	var hdr: Label = Label.new()
 	hdr.text = "灵石：%d   |   玄铁：%d   |   累计强化：%d 次（槽位强化永久继承！）" % [GameState.spirit_stones, GameState.iron, GameState.total_enhancements]
-	hdr.add_theme_font_size_override("font_size", 15)
+	hdr.add_theme_font_size_override("font_size", 14)
 	hdr.add_theme_color_override("font_color", Color("#19403e"))
 	_forge_vbox.add_child(hdr)
 
@@ -413,6 +488,10 @@ func _rebuild_forge_tab() -> void:
 		var cost: Dictionary = GameState.get_enhance_cost(slot_key)
 		var enh_lv: int = int(cost["level"])
 		var card: PanelContainer = _make_card(Color("#c88e38"))
+		var card_sb: StyleBoxFlat = card.get_theme_stylebox("panel") as StyleBoxFlat
+		if card_sb != null:
+			card_sb.content_margin_top = 4
+			card_sb.content_margin_bottom = 4
 		_forge_vbox.add_child(card)
 		var h: HBoxContainer = HBoxContainer.new()
 		h.add_theme_constant_override("separation", 10)
@@ -430,17 +509,18 @@ func _rebuild_forge_tab() -> void:
 			eq_stats = "攻+%d 血+%d 防+%d" % [int(it.get("atk", 0)), int(it.get("hp", 0)), int(it.get("def", 0))]
 		var l_top: Label = Label.new()
 		l_top.text = "%s槽位  +%d   —   %s" % [s_lbl, enh_lv, eq_name]
-		l_top.add_theme_font_size_override("font_size", 15)
+		l_top.add_theme_font_size_override("font_size", 14)
 		l_top.add_theme_color_override("font_color", Color("#1b3f3d"))
 		v.add_child(l_top)
 		var l_sub: Label = Label.new()
-		l_sub.text = "%s   |   下一级消耗：%d 灵石 + %d 玄铁" % [eq_stats, int(cost["stones"]), int(cost["iron"])]
-		l_sub.add_theme_font_size_override("font_size", 13)
+		var cost_txt: String = "下一级消耗：%d 灵石 + %d 玄铁" % [int(cost["stones"]), int(cost["iron"])]
+		l_sub.text = ("%s   |   %s" % [eq_stats, cost_txt]) if not eq_stats.is_empty() else cost_txt
+		l_sub.add_theme_font_size_override("font_size", 12)
 		l_sub.add_theme_color_override("font_color", Color("#403a30"))
 		v.add_child(l_sub)
 
 		var eb: Button = Button.new()
-		eb.custom_minimum_size = Vector2(110, 40)
+		eb.custom_minimum_size = Vector2(96, 30)
 		eb.text = "强化槽位"
 		_style_btn(eb, Color("#b56c24"))
 		var cap_slot: String = slot_key
@@ -462,13 +542,107 @@ func _rebuild_forge_tab() -> void:
 	)
 	foot.add_child(eq_btn)
 	var salv_btn: Button = Button.new()
-	salv_btn.text = "一键熔炼冗余装备（当前背包 %d 件）" % GameState.inventory.size()
+	salv_btn.text = "一键熔炼未锁装备（当前背包 %d 件）" % GameState.inventory.size()
 	_style_btn(salv_btn, Color("#8f4328"))
 	salv_btn.pressed.connect(func() -> void:
 		GameState.salvage_unused_gear()
 		refresh()
 	)
 	foot.add_child(salv_btn)
+
+	# Equipment Bag list sorted by score descending
+	var bag_hdr: Label = Label.new()
+	bag_hdr.text = "法器背包明细（按战力评分降序 · 已锁法器不会被一键熔炼）"
+	bag_hdr.add_theme_font_size_override("font_size", 14)
+	bag_hdr.add_theme_color_override("font_color", Color("#19403e"))
+	_forge_vbox.add_child(bag_hdr)
+
+	if GameState.inventory.is_empty():
+		var empty_lbl: Label = Label.new()
+		empty_lbl.text = "背包空空如也，前往章节或秘境斩妖开箱可获取高品法器。"
+		empty_lbl.add_theme_font_size_override("font_size", 13)
+		empty_lbl.add_theme_color_override("font_color", Color("#6e6558"))
+		_forge_vbox.add_child(empty_lbl)
+		return
+
+	var sorted_inv: Array[Dictionary] = []
+	for raw_it: Dictionary in GameState.inventory:
+		sorted_inv.append(raw_it)
+	sorted_inv.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return GameState.get_item_score(a) > GameState.get_item_score(b)
+	)
+
+	for it: Dictionary in sorted_inv:
+		var uid: String = str(it.get("uid", ""))
+		var slot_k: String = str(it.get("slot", "weapon"))
+		var slot_lbl: String = str(GameState.SLOT_LABELS.get(slot_k, slot_k))
+		var rarity: String = str(it.get("rarity", "common"))
+		var r_lbl: String = str(GameState.RARITY_LABELS.get(rarity, "凡品"))
+		var r_col: Color = GameState.RARITY_COLORS.get(rarity, Color("#7e8a8d")) as Color
+		var is_locked: bool = bool(it.get("locked", false))
+		var it_score: int = GameState.get_item_score(it)
+
+		var eq_it: Dictionary = GameState.equipped.get(slot_k, {}) as Dictionary
+		var eq_uid: String = str(eq_it.get("uid", ""))
+		var eq_score: int = GameState.get_item_score(eq_it) if not eq_it.is_empty() else 0
+		var is_equipped: bool = (not uid.is_empty() and uid == eq_uid)
+		var delta_score: int = it_score - eq_score
+
+		var card: PanelContainer = _make_card(r_col)
+		_forge_vbox.add_child(card)
+		var h: HBoxContainer = HBoxContainer.new()
+		h.add_theme_constant_override("separation", 8)
+		card.add_child(h)
+
+		var v: VBoxContainer = VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(v)
+
+		var lock_tag: String = " [已锁]" if is_locked else ""
+		var top_lbl: Label = Label.new()
+		top_lbl.text = "[%s] %s · %s%s" % [r_lbl, str(it.get("name", "未名法器")), slot_lbl, lock_tag]
+		top_lbl.add_theme_font_size_override("font_size", 14)
+		top_lbl.add_theme_color_override("font_color", r_col.darkened(0.32))
+		v.add_child(top_lbl)
+
+		var cmp_txt: String = ""
+		if is_equipped:
+			cmp_txt = "已穿戴 · 评分 %d" % it_score
+		elif delta_score > 0:
+			cmp_txt = "评分 %d (+%d ▲)" % [it_score, delta_score]
+		elif delta_score < 0:
+			cmp_txt = "评分 %d (%d ▼)" % [it_score, delta_score]
+		else:
+			cmp_txt = "评分 %d (持平)" % it_score
+
+		var sub_lbl: Label = Label.new()
+		sub_lbl.text = "攻+%d 血+%d 防+%d   |   %s" % [int(it.get("atk", 0)), int(it.get("hp", 0)), int(it.get("def", 0)), cmp_txt]
+		sub_lbl.add_theme_font_size_override("font_size", 12)
+		sub_lbl.add_theme_color_override("font_color", Color("#1d6e56") if (not is_equipped and delta_score > 0) else (Color("#9b3b2e") if (not is_equipped and delta_score < 0) else Color("#3c362c")))
+		v.add_child(sub_lbl)
+
+		var eq_b: Button = Button.new()
+		eq_b.custom_minimum_size = Vector2(78, 36)
+		eq_b.text = "已穿戴" if is_equipped else "穿戴"
+		eq_b.disabled = is_equipped or uid.is_empty()
+		_style_btn(eq_b, Color("#246b67") if not is_equipped else Color("#6e736e"))
+		var cap_uid: String = uid
+		eq_b.pressed.connect(func() -> void:
+			GameState.equip_item_by_uid(cap_uid)
+			refresh()
+		)
+		h.add_child(eq_b)
+
+		var lock_b: Button = Button.new()
+		lock_b.custom_minimum_size = Vector2(70, 36)
+		lock_b.text = "已锁" if is_locked else "锁定"
+		lock_b.disabled = uid.is_empty()
+		_style_btn(lock_b, Color("#a87b1e") if is_locked else Color("#5e564a"))
+		lock_b.pressed.connect(func() -> void:
+			GameState.toggle_item_lock(cap_uid)
+			refresh()
+		)
+		h.add_child(lock_b)
 
 func _rebuild_arts_tab() -> void:
 	_clear_children(_arts_vbox)
@@ -594,10 +768,95 @@ func _rebuild_treasure_tab() -> void:
 		)
 		btns.add_child(up_b)
 
+func _rebuild_alchemy_tab() -> void:
+	if _alchemy_vbox == null:
+		return
+	_clear_children(_alchemy_vbox)
+	var hdr: Label = Label.new()
+	hdr.text = "灵石：%d   |   玄铁：%d   |   破境丹：%d   |   回春丹 ×%d · 聚灵丹 ×%d · 金刚符 ×%d" % [
+		GameState.spirit_stones,
+		GameState.iron,
+		GameState.pills,
+		GameState.get_consumable_count("heal_pill"),
+		GameState.get_consumable_count("spirit_pill"),
+		GameState.get_consumable_count("ward_talisman"),
+	]
+	hdr.add_theme_font_size_override("font_size", 14)
+	hdr.add_theme_color_override("font_color", Color("#19403e"))
+	_alchemy_vbox.add_child(hdr)
+
+	for cid: String in GameState.CONSUMABLE_ORDER:
+		if not GameState.CONSUMABLE_SPECS.has(cid):
+			continue
+		var spec: Dictionary = GameState.CONSUMABLE_SPECS[cid] as Dictionary
+		var c_col: Color = Color(str(spec.get("color", "#4ce8a8")))
+		var own_cnt: int = GameState.get_consumable_count(cid)
+		var st_cost: int = int(spec.get("stones", 0))
+		var ir_cost: int = int(spec.get("iron", 0))
+		var is_combat: bool = bool(spec.get("is_combat", false))
+		var card: PanelContainer = _make_card(c_col)
+		_alchemy_vbox.add_child(card)
+		var h: HBoxContainer = HBoxContainer.new()
+		h.add_theme_constant_override("separation", 10)
+		card.add_child(h)
+
+		var v: VBoxContainer = VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_theme_constant_override("separation", 3)
+		h.add_child(v)
+
+		var tl: Label = Label.new()
+		tl.text = "「%s」  [%s]   持有 ×%d" % [str(spec.get("name", cid)), str(spec.get("hotkey", "")), own_cnt]
+		tl.add_theme_font_size_override("font_size", 15)
+		tl.add_theme_color_override("font_color", Color("#1b3f3d"))
+		v.add_child(tl)
+
+		var sl: Label = Label.new()
+		sl.text = "%s\n炼制消耗：灵石 %d · 玄铁 %d" % [str(spec.get("desc", "")), st_cost, ir_cost]
+		sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sl.add_theme_font_size_override("font_size", 12)
+		sl.add_theme_color_override("font_color", Color("#403a30"))
+		v.add_child(sl)
+
+		var btns: VBoxContainer = VBoxContainer.new()
+		btns.add_theme_constant_override("separation", 5)
+		h.add_child(btns)
+
+		var craft_b: Button = Button.new()
+		craft_b.custom_minimum_size = Vector2(106, 32)
+		craft_b.text = "开炉炼制"
+		craft_b.disabled = GameState.spirit_stones < st_cost or GameState.iron < ir_cost
+		_style_btn(craft_b, c_col.darkened(0.28))
+		var cap_cid: String = cid
+		craft_b.pressed.connect(func() -> void:
+			GameState.craft_consumable(cap_cid)
+			refresh()
+		)
+		btns.add_child(craft_b)
+
+		if is_combat:
+			var use_b: Button = Button.new()
+			use_b.custom_minimum_size = Vector2(106, 30)
+			use_b.text = "立即服用"
+			use_b.disabled = own_cnt <= 0
+			_style_btn(use_b, Color("#246b67"))
+			use_b.pressed.connect(func() -> void:
+				consumable_use_requested.emit(cap_cid)
+				refresh()
+			)
+			btns.add_child(use_b)
+
 func _refresh_realm_tab() -> void:
+	for i: int in range(_save_slot_btns.size()):
+		var s_num: int = i + 1
+		var is_sel: bool = (s_num == GameState.active_save_slot)
+		_style_btn(_save_slot_btns[i], Color("#1e625e") if is_sel else Color("#70685b"))
+	var slot_sum: Dictionary = GameState.get_save_slot_summary(GameState.active_save_slot)
+	var slot_txt: String = ("已存（%s Lv.%d · 战力 %d）" % [str(slot_sum["realm_name"]), int(slot_sum["level"]), int(slot_sum["combat_power"])]) if bool(slot_sum["exists"]) else "空档"
 	var r: Dictionary = GameState.get_current_realm()
 	var nxt: Dictionary = GameState.get_next_realm()
-	var info: String = "[b]当前境界：[/b]%s（%s）\n" % [str(r.get("name", "")), str(r.get("formName", ""))]
+	var info: String = "[b]当前存档档位：[/b]档位 %d — %s\n" % [GameState.active_save_slot, slot_txt]
+	info += "[b]当前境界：[/b]%s（%s）\n" % [str(r.get("name", "")), str(r.get("formName", ""))]
 	info += "[b]等级 / 战力：[/b]Lv.%d  /  %d\n" % [GameState.level, GameState.get_combat_power()]
 	info += "[b]灵石 / 玄铁 / 破境丹：[/b]%d / %d / %d 枚\n" % [GameState.spirit_stones, GameState.iron, GameState.pills]
 	info += "[b]悟道点 / 器灵精华：[/b]%d / %d\n" % [GameState.dao_points, GameState.essence]

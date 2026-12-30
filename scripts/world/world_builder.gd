@@ -22,6 +22,8 @@ const NPC_PLAZA_LAYOUT: Dictionary = {
 }
 
 var _time: float = 0.0
+var _npc_streamers: Array[Node3D] = []
+var ambient_particles: GPUParticles3D = null
 
 func _ready() -> void:
 	build_world()
@@ -32,13 +34,18 @@ func _process(delta: float) -> void:
 		spirit_array_ring.rotation.y += delta * 0.42
 	if boss_altar_ring != null:
 		boss_altar_ring.rotation.y -= delta * 0.30
-	# Gentle NPC breathing bob
+	# Gentle NPC breathing bob & silk streamer sway
 	var idx: int = 0
 	for n_id: Variant in npc_nodes.keys():
 		var node: Node3D = npc_nodes[n_id] as Node3D
 		if node != null:
 			node.position.y = sin(_time * 1.9 + float(idx) * 1.3) * 0.04
 		idx += 1
+	for si: int in range(_npc_streamers.size()):
+		var st: Node3D = _npc_streamers[si]
+		if st != null and is_instance_valid(st):
+			st.rotation.z = sin(_time * 1.6 + float(si) * 0.9) * 0.06
+			st.rotation.x = cos(_time * 1.2 + float(si) * 1.3) * 0.05
 
 func build_world() -> void:
 	_build_ground_and_ocean()
@@ -47,6 +54,9 @@ func build_world() -> void:
 	_build_trial_grounds()
 	_build_scenic_karst_ring()
 	_spawn_npcs()
+	ambient_particles = NprRigFactory.build_ambient_weather_particles("town_mist", Vector3(58.0, 16.0, 62.0))
+	ambient_particles.position = Vector3(0.0, 8.0, 8.0)
+	add_child(ambient_particles)
 
 func _build_ground_and_ocean() -> void:
 	# West/central landmass (x from -130 to +28, z from -130 to +130)
@@ -93,6 +103,7 @@ func _build_ground_and_ocean() -> void:
 	w_mat.shader = WATER_SHADER
 	w_mat.set_shader_parameter("shore_edge_x", 26.0)
 	water_mi.material_override = w_mat
+	water_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water_mi)
 
 func _build_town_architecture() -> void:
@@ -100,6 +111,7 @@ func _build_town_architecture() -> void:
 	var custom_palace: Node3D = AssetSlots.try_load_slot("architecture/main_palace", 11.5)
 	if custom_palace != null:
 		town_palace_node = custom_palace
+		NprRigFactory.add_collider_box(town_palace_node, Vector3(23.0, 9.5, 12.5), Vector3(0.0, 4.75, 0.0))
 	else:
 		town_palace_node = NprRigFactory.build_palace_structure(
 			22.0, 11.5, 6.2, Color("#186a6b"), Color("#ece7d9"), Color("#aa3529"), "云深仙殿", true
@@ -108,17 +120,25 @@ func _build_town_architecture() -> void:
 	add_child(town_palace_node)
 	radar_landmarks.append({"pos": Vector2(0.0, -39.0), "color": Color("#e5b84b"), "label": "仙殿"})
 
-	# Twin flanking side halls
-	var forge_hall: Node3D = NprRigFactory.build_palace_structure(
-		11.0, 8.2, 4.4, Color("#783a28"), Color("#e8dfd1"), Color("#8e3425"), "百炼阁", false
-	)
+	# Twin flanking side halls (custom GLB slots with solid colliders)
+	var forge_hall: Node3D = AssetSlots.try_load_slot("architecture/side_hall_forge", 8.2)
+	if forge_hall != null:
+		NprRigFactory.add_collider_box(forge_hall, Vector3(12.2, 7.5, 9.0), Vector3(0.0, 3.75, 0.0))
+	else:
+		forge_hall = NprRigFactory.build_palace_structure(
+			11.0, 8.2, 4.4, Color("#783a28"), Color("#e8dfd1"), Color("#8e3425"), "百炼阁", false
+		)
 	forge_hall.position = Vector3(-20.0, 0.0, -18.0)
 	forge_hall.rotation_degrees = Vector3(0.0, 68.0, 0.0)
 	add_child(forge_hall)
 
-	var library_hall: Node3D = NprRigFactory.build_palace_structure(
-		11.0, 8.2, 4.4, Color("#24587e"), Color("#e8ecf0"), Color("#8e3425"), "藏经阁", false
-	)
+	var library_hall: Node3D = AssetSlots.try_load_slot("architecture/side_hall_library", 8.2)
+	if library_hall != null:
+		NprRigFactory.add_collider_box(library_hall, Vector3(12.2, 7.5, 9.0), Vector3(0.0, 3.75, 0.0))
+	else:
+		library_hall = NprRigFactory.build_palace_structure(
+			11.0, 8.2, 4.4, Color("#24587e"), Color("#e8ecf0"), Color("#8e3425"), "藏经阁", false
+		)
 	library_hall.position = Vector3(19.5, 0.0, -24.0)
 	library_hall.rotation_degrees = Vector3(0.0, -68.0, 0.0)
 	add_child(library_hall)
@@ -127,6 +147,8 @@ func _build_town_architecture() -> void:
 	var custom_gate: Node3D = AssetSlots.try_load_slot("architecture/paifang", 7.2)
 	if custom_gate != null:
 		paifang_node = custom_gate
+		for px: float in [-4.8, -2.5, 2.5, 4.8]:
+			NprRigFactory.add_collider_box(paifang_node, Vector3(0.95, 5.6, 0.95), Vector3(px, 2.8, 0.0))
 	else:
 		paifang_node = NprRigFactory.build_paifang_gate("云深山门")
 	paifang_node.position = Vector3(0.0, 0.0, -11.5)
@@ -139,14 +161,13 @@ func _build_town_architecture() -> void:
 		Color("#5ef2e1"), 0, 1.0, false, Color("#c7fffa"), 1.0, Color("#33dfd0"), 1.75
 	)
 	var t_mesh: MeshInstance3D = MeshInstance3D.new()
-	var torus: TorusMesh = TorusMesh.new()
-	torus.inner_radius = 2.65
-	torus.outer_radius = 3.05
-	t_mesh.mesh = torus
+	t_mesh.mesh = NprRigFactory.get_torus_mesh(2.65, 3.05, 28, 12)
 	t_mesh.material_override = ring_mat
+	t_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	spirit_array_ring.add_child(t_mesh)
 	var inner_disc: MeshInstance3D = NprRigFactory.add_cyl(spirit_array_ring, 2.2, 2.2, 0.06, Vector3.ZERO, NprRigFactory.make_toon_mat(Color("#258988"), 0, 1.0, false, Color("#73fff2"), 0.8, Color("#1da19c"), 0.85), 24)
 	inner_disc.position.y = -0.04
+	inner_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(spirit_array_ring)
 
 	# Flanking courtyard lanterns
@@ -211,12 +232,9 @@ func _build_trial_grounds() -> void:
 	boss_altar_ring = Node3D.new()
 	boss_altar_ring.position = Vector3(0.0, 0.14, 76.0)
 	var b_torus: MeshInstance3D = MeshInstance3D.new()
-	var tm: TorusMesh = TorusMesh.new()
-	tm.inner_radius = 9.5
-	tm.outer_radius = 10.2
-	tm.rings = 40
-	b_torus.mesh = tm
+	b_torus.mesh = NprRigFactory.get_torus_mesh(9.5, 10.2, 40, 12)
 	b_torus.material_override = NprRigFactory.make_toon_mat(Color("#e8b648"), 0, 1.0, false, Color("#fff3bd"), 1.0, Color("#d49926"), 1.45)
+	b_torus.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	boss_altar_ring.add_child(b_torus)
 	add_child(boss_altar_ring)
 	radar_landmarks.append({"pos": Vector2(0.0, 76.0), "color": Color("#ff5b47"), "label": "首领祭坛"})
@@ -260,11 +278,13 @@ func _build_scenic_karst_ring() -> void:
 		var ang: float = float(c) * TAU / 8.0
 		var r: float = 110.0 + float(c % 2) * 38.0
 		var cy: float = 42.0 + float(c % 3) * 10.0
-		NprRigFactory.add_sphere(self, 9.5, Vector3(cos(ang) * r, cy, sin(ang) * r), cloud_mat, Vector3(2.4, 0.42, 1.3))
+		var c_mi: MeshInstance3D = NprRigFactory.add_sphere(self, 9.5, Vector3(cos(ang) * r, cy, sin(ang) * r), cloud_mat, Vector3(2.4, 0.42, 1.3))
+		c_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _spawn_npcs() -> void:
 	npc_nodes.clear()
 	npc_metas.clear()
+	_npc_streamers.clear()
 	for npc: Dictionary in GameState.npcs:
 		var n_id: String = str(npc.get("id", "elder_xuanji"))
 		var n_name: String = str(npc.get("name", "仙镇修士"))
@@ -278,6 +298,9 @@ func _spawn_npcs() -> void:
 		var custom_npc: Node3D = AssetSlots.try_load_slot("npcs/" + n_id, 1.80)
 		if custom_npc != null:
 			holder.add_child(custom_npc)
+			var st_n: Node3D = custom_npc.find_child("Streamers", true, false) as Node3D
+			if st_n != null:
+				_npc_streamers.append(st_n)
 		else:
 			var rig: Dictionary = NprRigFactory.build_humanoid_rig(robe_col, trim_col, Color("#242930"), false, 0)
 			holder.add_child(rig["root"] as Node3D)
@@ -293,12 +316,10 @@ func _spawn_npcs() -> void:
 		holder.add_child(lbl)
 		# Subtle jade ground halo beneath NPC
 		var halo: MeshInstance3D = MeshInstance3D.new()
-		var t: TorusMesh = TorusMesh.new()
-		t.inner_radius = 0.72
-		t.outer_radius = 0.84
-		halo.mesh = t
+		halo.mesh = NprRigFactory.get_torus_mesh(0.72, 0.84, 24, 12)
 		halo.position = Vector3(0.0, 0.08, 0.0)
 		halo.material_override = NprRigFactory.make_toon_mat(trim_col, 0, 1.0, false, trim_col, 0.8, trim_col, 0.85)
+		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(halo)
 
 		add_child(holder)
