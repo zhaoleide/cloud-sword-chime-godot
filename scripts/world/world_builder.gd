@@ -23,6 +23,7 @@ const NPC_PLAZA_LAYOUT: Dictionary = {
 
 var _time: float = 0.0
 var _npc_streamers: Array[Node3D] = []
+var ambient_particles: GPUParticles3D = null
 
 func _ready() -> void:
 	build_world()
@@ -53,6 +54,9 @@ func build_world() -> void:
 	_build_trial_grounds()
 	_build_scenic_karst_ring()
 	_spawn_npcs()
+	ambient_particles = NprRigFactory.build_ambient_weather_particles("town_mist", Vector3(58.0, 16.0, 62.0))
+	ambient_particles.position = Vector3(0.0, 8.0, 8.0)
+	add_child(ambient_particles)
 
 func _build_ground_and_ocean() -> void:
 	# West/central landmass (x from -130 to +28, z from -130 to +130)

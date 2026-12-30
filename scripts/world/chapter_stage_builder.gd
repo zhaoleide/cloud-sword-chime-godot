@@ -17,6 +17,22 @@ var radar_landmarks: Array[Dictionary] = []
 var _spin_nodes: Array[Node3D] = []
 var _boss_bell_label: Label3D = null
 var _time: float = 0.0
+var ambient_particles: GPUParticles3D = null
+var weather_kind: String = "mortal_motes"
+
+func _resolve_weather_kind(scenery_key: String, world_id: String) -> String:
+	match scenery_key:
+		"bamboo":
+			return "bamboo_leaves"
+		"frost":
+			return "immortal_snow"
+		"lotus_pavilion", "jade_palace":
+			return "immortal_petals"
+	if world_id == "demon":
+		return "demon_embers"
+	if world_id == "divine":
+		return "divine_stars"
+	return "mortal_motes"
 
 func set_boss_active(active: bool) -> void:
 	if _boss_bell_label != null and is_instance_valid(_boss_bell_label):
@@ -52,6 +68,10 @@ func build_stage(target_stage_id: String, title_override: String = "") -> void:
 	_build_interactive_props(accent_col)
 	_build_mechanic_zones(accent_col)
 	_refresh_radar_landmarks()
+	weather_kind = _resolve_weather_kind(scenery_key, world_id)
+	ambient_particles = NprRigFactory.build_ambient_weather_particles(weather_kind, Vector3(68.0, 18.0, 68.0))
+	ambient_particles.position = Vector3(0.0, 9.0, 0.0)
+	add_child(ambient_particles)
 
 func _build_sea_plane(cfg: Dictionary) -> void:
 	var sea_mi: MeshInstance3D = MeshInstance3D.new()

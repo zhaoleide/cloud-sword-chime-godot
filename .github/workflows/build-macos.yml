@@ -64,6 +64,7 @@ jobs:
           "$GODOT_BIN" --headless --path . --script res://tests/models_verify.gd
           "$GODOT_BIN" --headless --path . --script res://tests/combat_ux_verify.gd
           "$GODOT_BIN" --headless --path . --script res://tests/ai_vfx_saves_verify.gd
+          "$GODOT_BIN" --headless --path . --script res://tests/parry_alchemy_v6_verify.gd
 
       - name: Export macOS Universal .app
         run: |

@@ -9,6 +9,8 @@ signal combo_changed(combo: int)
 signal callout_triggered(world_pos: Vector3, text: String, color: Color)
 signal lock_target_changed(target: Node3D)
 signal boss_bgm_changed(active: bool)
+signal boss_intro_triggered(boss_name: String, subtitle: String, accent_color: Color)
+signal consumable_used(cid: String)
 
 var player: PlayerController = null
 var orbit_camera: OrbitCamera = null
@@ -36,7 +38,9 @@ var chapter_boss_kind: String = "primordial_dragon"
 var hit_combo: int = 0
 var _hit_combo_timer: float = 0.0
 var _hitstop_timer: float = 0.0
+var _hitstop_scale: float = 0.08
 var _perfect_dodge_cd: float = 0.0
+var last_boss_kill_slowmo_triggered: bool = false
 
 var _vfx_list: Array[Dictionary] = []
 var _loot_beams: Array[Dictionary] = []
@@ -50,6 +54,8 @@ var _damage_buff_mult: float = 1.0
 var _invuln_timer: float = 0.0
 var _speed_buff_timer: float = 0.0
 var _cd_buff_timer: float = 0.0
+var _ward_buff_timer: float = 0.0
+var _consumable_cds: Dictionary = {"heal_pill": 0.0, "spirit_pill": 0.0, "ward_talisman": 0.0}
 var _regen_accum: float = 0.0
 var _gauntlet_idx: int = 0
 
@@ -65,7 +71,16 @@ func _trigger_hitstop(dur: float) -> void:
 	if capture_mode or DisplayServer.get_name() == "headless":
 		return
 	_hitstop_timer = maxf(_hitstop_timer, dur)
+	_hitstop_scale = 0.08
 	Engine.time_scale = 0.08
+
+func _trigger_slowmo(dur: float, scale_val: float = 0.24) -> void:
+	last_boss_kill_slowmo_triggered = true
+	if capture_mode or DisplayServer.get_name() == "headless":
+		return
+	_hitstop_timer = maxf(_hitstop_timer, dur)
+	_hitstop_scale = scale_val
+	Engine.time_scale = scale_val
 
 func clear_lock_on() -> void:
 	locked_enemy = null
@@ -152,6 +167,8 @@ func clear_combat_entities() -> void:
 	_invuln_timer = 0.0
 	_speed_buff_timer = 0.0
 	_cd_buff_timer = 0.0
+	_ward_buff_timer = 0.0
+	_consumable_cds = {"heal_pill": 0.0, "spirit_pill": 0.0, "ward_talisman": 0.0}
 	_perfect_dodge_cd = 0.0
 	hit_combo = 0
 	_hit_combo_timer = 0.0
@@ -303,11 +320,20 @@ func summon_boss(forced_kind: String = "") -> EnemyActor:
 		if b_kind.is_empty():
 			b_kind = "boss_primordial_dragon"
 	var boss: EnemyActor = spawn_enemy(b_kind, b_pos, b_scale)
+	var intro_sub: String = "太古遗种 · 云深试炼首领"
+	if current_mode == "chapter":
+		var ch_meta: Dictionary = GameState.get_chapter(active_chapter_num)
+		intro_sub = "第 %d 章 守关首领 · %s" % [active_chapter_num, str(ch_meta.get("title", ""))]
+	elif current_mode == "secret_realm":
+		intro_sub = "秘境第 %d 层 · 镇关首领" % active_secret_tier
+	boss_intro_triggered.emit(boss.display_name, intro_sub, boss.accent_color)
 	GameState.notice_requested.emit("首领降临 · 「%s」现身祭坛！" % boss.display_name)
 	if DisplayServer.get_name() != "headless":
-		XianxiaAudio.play_boss_roar()
+		XianxiaAudio.play_boss_entrance()
 	if orbit_camera != null:
 		orbit_camera.add_shake(0.35, 0.35)
+		if not capture_mode:
+			orbit_camera.trigger_boss_intro(boss, 1.55)
 	if current_mode == "chapter":
 		chapter_progress_changed.emit(chapter_kills, kills_required_for_boss, true)
 	return boss
@@ -315,13 +341,16 @@ func summon_boss(forced_kind: String = "") -> EnemyActor:
 func _spawn_ring_vfx(pos: Vector3, inner_r: float, outer_r: float, color: Color, life: float = 0.55, grow: float = 9.0, rise: float = 0.35) -> void:
 	var ring: MeshInstance3D = MeshInstance3D.new()
 	var tm: TorusMesh = TorusMesh.new()
-	tm.inner_radius = inner_r
-	tm.outer_radius = outer_r
+	var thickness: float = clampf((outer_r - inner_r) * 0.42, 0.08, 0.22)
+	var mid_r: float = (inner_r + outer_r) * 0.5
+	tm.inner_radius = maxf(0.15, mid_r - thickness * 0.5)
+	tm.outer_radius = mid_r + thickness * 0.5
 	ring.mesh = tm
 	ring.position = Vector3(pos.x, maxf(0.22, pos.y), pos.z)
-	ring.material_override = NprRigFactory.make_toon_mat(color, 0, 1.0, false, Color.WHITE, 1.0, color, 2.4)
+	ring.material_override = NprRigFactory.make_toon_mat(color, 0, 1.0, false, color.lightened(0.35), 0.75, color, 1.35)
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ring)
-	_vfx_list.append({"node": ring, "life": life, "max_life": life, "grow": grow, "rise": rise})
+	_vfx_list.append({"node": ring, "life": life, "max_life": life, "grow": grow * 0.68, "rise": rise, "fade_alpha": true})
 
 func _on_boss_phase_changed(boss: EnemyActor, _new_phase: int) -> void:
 	if orbit_camera != null:
@@ -351,6 +380,23 @@ func _on_player_dodged(origin: Vector3, dir: Vector3) -> void:
 	_vfx_list.append({"node": ghost, "life": 0.24, "max_life": 0.24, "vel": -dir * 2.5, "grow": 0.8, "rise": 0.3})
 	_spawn_ring_vfx(Vector3(origin.x, 0.22, origin.z), 0.7, 0.95, Color("#6cf5e6"), 0.26, 4.5, 0.15)
 
+func _on_player_parry_started(origin: Vector3, forward_dir: Vector3) -> void:
+	var fwd: Vector3 = Vector3(forward_dir.x, 0.0, forward_dir.z)
+	if fwd.length_squared() < 0.001:
+		fwd = Vector3(0.0, 0.0, -1.0)
+	fwd = fwd.normalized()
+	var shield: MeshInstance3D = MeshInstance3D.new()
+	var stm: TorusMesh = TorusMesh.new()
+	stm.inner_radius = 0.72
+	stm.outer_radius = 0.96
+	shield.mesh = stm
+	shield.position = origin + fwd * 1.15
+	shield.rotation = Vector3(PI * 0.5, atan2(-fwd.x, -fwd.z), 0.0)
+	shield.material_override = NprRigFactory.make_toon_mat(Color("#7efcf0"), 0, 1.0, false, Color("#fff2b0"), 1.0, Color("#ffd859"), 1.9)
+	shield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(shield)
+	_vfx_list.append({"node": shield, "life": 0.36, "max_life": 0.36, "grow": 1.1, "rise": 0.05, "fade_alpha": true})
+
 func _on_flight_wake(pos: Vector3, dir: Vector3) -> void:
 	var hdir: Vector3 = Vector3(dir.x, 0.0, dir.z)
 	if hdir.length_squared() < 0.001:
@@ -358,8 +404,12 @@ func _on_flight_wake(pos: Vector3, dir: Vector3) -> void:
 	hdir = hdir.normalized()
 	var wake_yaw: float = atan2(-hdir.x, -hdir.z)
 	var right: Vector3 = Vector3(-hdir.z, 0.0, hdir.x)
-	var mat_jade: ShaderMaterial = NprRigFactory.make_toon_mat(Color("#6ef5e6"), 0, 1.0, false, Color("#e0fffb"), 0.9, Color("#49e6d5"), 1.6)
-	var mat_gold: ShaderMaterial = NprRigFactory.make_toon_mat(Color("#ffd96e"), 0, 1.0, false, Color.WHITE, 0.9, Color("#f2bc46"), 1.4)
+	var pal: Dictionary = GameState.get_weapon_visual_palette()
+	var w_glow: Color = pal.get("glow", Color("#6ef5e6")) as Color
+	var c_jade: Color = Color("#6ef5e6").lerp(w_glow, 0.50)
+	var c_gold: Color = Color("#ffd96e").lerp(w_glow, 0.35)
+	var mat_jade: ShaderMaterial = NprRigFactory.make_toon_mat(c_jade, 0, 1.0, false, Color("#e0fffb"), 0.9, c_jade, 1.6)
+	var mat_gold: ShaderMaterial = NprRigFactory.make_toon_mat(c_gold, 0, 1.0, false, Color.WHITE, 0.9, c_gold, 1.4)
 	for side: float in [-0.48, 0.48]:
 		var ribbon: MeshInstance3D = NprRigFactory.add_sphere(
 			self,
@@ -371,7 +421,7 @@ func _on_flight_wake(pos: Vector3, dir: Vector3) -> void:
 		ribbon.rotation.y = wake_yaw
 		_vfx_list.append({"node": ribbon, "life": 0.34, "max_life": 0.34, "vel": -hdir * 3.5, "grow": -0.35, "rise": -0.15})
 
-func _spawn_enemy_projectile(_enemy: EnemyActor, origin: Vector3, dir: Vector3, speed: float, dmg: int, color: Color) -> void:
+func _spawn_enemy_projectile(enemy: EnemyActor, origin: Vector3, dir: Vector3, speed: float, dmg: int, color: Color) -> void:
 	var orb_root: Node3D = Node3D.new()
 	orb_root.position = Vector3(origin.x, 1.15, origin.z)
 	var core: MeshInstance3D = NprRigFactory.add_sphere(
@@ -395,6 +445,9 @@ func _spawn_enemy_projectile(_enemy: EnemyActor, origin: Vector3, dir: Vector3, 
 	_boss_projectiles.append({
 		"node": orb_root,
 		"core": core,
+		"halo": halo,
+		"owner": enemy,
+		"reflected": false,
 		"dir": hdir.normalized(),
 		"speed": speed,
 		"damage": dmg,
@@ -402,7 +455,7 @@ func _spawn_enemy_projectile(_enemy: EnemyActor, origin: Vector3, dir: Vector3, 
 		"color": color,
 	})
 
-func _spawn_boss_projectile(pos: Vector3, dir: Vector3, speed: float, dmg: int, color: Color, life: float = 3.2) -> void:
+func _spawn_boss_projectile(pos: Vector3, dir: Vector3, speed: float, dmg: int, color: Color, life: float = 3.2, owner_enemy: EnemyActor = null) -> void:
 	var orb_root: Node3D = Node3D.new()
 	orb_root.position = Vector3(pos.x, 1.15, pos.z)
 	var core: MeshInstance3D = NprRigFactory.add_sphere(
@@ -427,6 +480,9 @@ func _spawn_boss_projectile(pos: Vector3, dir: Vector3, speed: float, dmg: int, 
 	_boss_projectiles.append({
 		"node": orb_root,
 		"core": core,
+		"halo": halo,
+		"owner": owner_enemy,
+		"reflected": false,
 		"dir": hdir,
 		"speed": speed,
 		"damage": dmg,
@@ -458,6 +514,7 @@ func _spawn_boss_telegraph(boss: EnemyActor, pattern: String, target_pos: Vector
 				"timer": 0.62,
 				"color": color,
 				"pattern": "ground_slam",
+				"owner": boss,
 			})
 		"sky_pillars":
 			var count: int = 5 if phase2 else 3
@@ -483,6 +540,7 @@ func _spawn_boss_telegraph(boss: EnemyActor, pattern: String, target_pos: Vector
 					"timer": 0.74 + float(i) * 0.16,
 					"color": color,
 					"pattern": pattern,
+					"owner": boss,
 				})
 		"line_barrage":
 			var lane_len: float = 16.0
@@ -503,6 +561,7 @@ func _spawn_boss_telegraph(boss: EnemyActor, pattern: String, target_pos: Vector
 				"color": color,
 				"pattern": pattern,
 				"proj_count": 5 if phase2 else 3,
+				"owner": boss,
 			})
 		"charge_cleave":
 			var c_len: float = 12.5
@@ -525,6 +584,7 @@ func _spawn_boss_telegraph(boss: EnemyActor, pattern: String, target_pos: Vector
 				"timer": 0.50,
 				"color": color,
 				"pattern": pattern,
+				"owner": boss,
 			})
 		_:
 			# nova_ring: dual concentric rings + radial projectiles on detonation
@@ -555,6 +615,7 @@ func _spawn_boss_telegraph(boss: EnemyActor, pattern: String, target_pos: Vector
 				"color": color,
 				"pattern": "nova_ring",
 				"proj_count": 12 if phase2 else 8,
+				"owner": boss,
 			})
 
 func _on_enemy_died(e: EnemyActor) -> void:
@@ -570,6 +631,16 @@ func _on_enemy_died(e: EnemyActor) -> void:
 		boss_state_changed.emit(false, "", 0, 1)
 		boss_poise_changed.emit(0, 1, false)
 		boss_bgm_changed.emit(false)
+		_trigger_slowmo(0.38, 0.24)
+		callout_triggered.emit(drop_pos + Vector3(0.0, 3.6, 0.0), "首领伏诛!", Color("#ffe066"))
+		_spawn_ring_vfx(Vector3(drop_pos.x, 0.45, drop_pos.z), 2.4, 3.6, Color("#ffd859"), 0.78, 12.0, 0.5)
+		var shard_mat: ShaderMaterial = NprRigFactory.make_toon_mat(Color("#ffe066"), 0, 1.0, false, Color.WHITE, 1.0, Color("#5ef2e1"), 2.2)
+		for si: int in range(6):
+			var sa: float = float(si) * TAU / 6.0
+			var shard: MeshInstance3D = NprRigFactory.add_sphere(self, 0.34, drop_pos + Vector3(0.0, 1.6, 0.0), shard_mat, Vector3(0.6, 1.6, 0.6))
+			_vfx_list.append({"node": shard, "life": 0.62, "max_life": 0.62, "vel": Vector3(cos(sa) * 11.0, 5.5, sin(sa) * 11.0), "grow": -0.4, "rise": 0.0, "fade_alpha": true})
+		if orbit_camera != null:
+			orbit_camera.add_shake(0.42, 0.35)
 	GameState.record_kill(was_boss, b_name, current_enemy_level, was_elite)
 	_spawn_loot_beam(drop_pos, "divine" if was_boss else ("immortal" if was_elite else ("spirit" if _rng.randf() < 0.4 else "fine")))
 
@@ -610,6 +681,8 @@ func bind_player(p: PlayerController, cam: OrbitCamera) -> void:
 	player = p
 	orbit_camera = cam
 	player.attack_triggered.connect(handle_combo_attack)
+	player.heavy_slash_triggered.connect(handle_heavy_slash)
+	player.parry_started.connect(_on_player_parry_started)
 	player.skill_triggered.connect(handle_skill)
 	player.treasure_triggered.connect(handle_treasure_skill)
 	player.dodged.connect(_on_player_dodged)
@@ -676,8 +749,13 @@ func _make_slash_material() -> StandardMaterial3D:
 	return mat
 
 func handle_combo_attack(combo_step: int, origin: Vector3, forward_dir: Vector3) -> int:
-	var core_col: Color = Color("#ebfffd") if combo_step == 0 else (Color("#b8ffe8") if combo_step == 1 else Color("#fff6c4"))
-	var trail_col: Color = Color("#45e0d4") if combo_step == 0 else (Color("#30d6a0") if combo_step == 1 else Color("#ffbe3d"))
+	var w_pal: Dictionary = GameState.get_weapon_visual_palette()
+	var w_glow: Color = w_pal.get("glow", Color("#64c4be")) as Color
+	var base_core: Color = Color("#ebfffd") if combo_step == 0 else (Color("#b8ffe8") if combo_step == 1 else Color("#fff6c4"))
+	var base_trail: Color = Color("#45e0d4") if combo_step == 0 else (Color("#30d6a0") if combo_step == 1 else Color("#ffbe3d"))
+	var blend_w: float = 0.55 if combo_step == 2 else 0.35
+	var core_col: Color = base_core.lerp(w_glow.lightened(0.35), blend_w * 0.65)
+	var trail_col: Color = base_trail.lerp(w_glow, blend_w)
 	var base_yaw: float = rad_to_deg(atan2(-forward_dir.x, -forward_dir.z))
 	var tilt: Vector3 = Vector3(12.0, base_yaw, -22.0) if combo_step == 0 else (Vector3(-10.0, base_yaw, 24.0) if combo_step == 1 else Vector3(5.0, base_yaw, 0.0))
 	var reverse_sw: bool = (combo_step == 1)
@@ -710,6 +788,47 @@ func handle_combo_attack(combo_step: int, origin: Vector3, forward_dir: Vector3)
 	var hit_center: Vector3 = origin + forward_dir * 2.8
 	_check_breakable_props(hit_center, 4.8)
 	return _apply_aoe_damage(hit_center, 4.8, dmg_mult, poise_dmg)
+
+func handle_heavy_slash(charge_ratio: float, origin: Vector3, forward_dir: Vector3) -> int:
+	var cr: float = clampf(charge_ratio, 0.0, 1.0)
+	var w_pal: Dictionary = GameState.get_weapon_visual_palette()
+	var w_glow: Color = w_pal.get("glow", Color("#ffd859")) as Color
+	var trail_col: Color = Color("#ffd052").lerp(w_glow, 0.62)
+	var core_col: Color = Color("#fff8d6").lerp(w_glow.lightened(0.45), 0.45)
+	var base_yaw: float = rad_to_deg(atan2(-forward_dir.x, -forward_dir.z))
+	var slash_mat: StandardMaterial3D = _make_slash_material()
+
+	var outer_arc: MeshInstance3D = MeshInstance3D.new()
+	outer_arc.mesh = _make_crescent_slash_mesh(2.15, 3.92, deg_to_rad(225.0), trail_col, 0.96, 32, false)
+	outer_arc.material_override = slash_mat
+	outer_arc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	outer_arc.position = origin + forward_dir * 0.85 + Vector3(0.0, 0.12, 0.0)
+	outer_arc.rotation_degrees = Vector3(8.0, base_yaw, -12.0)
+	add_child(outer_arc)
+	_vfx_list.append({"node": outer_arc, "life": 0.42, "max_life": 0.42, "grow": 1.35, "rise": 0.14, "fade_alpha": true})
+
+	var inner_arc: MeshInstance3D = MeshInstance3D.new()
+	inner_arc.mesh = _make_crescent_slash_mesh(2.85, 3.82, deg_to_rad(198.0), core_col, 1.0, 26, false)
+	inner_arc.material_override = slash_mat
+	inner_arc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inner_arc.position = origin + forward_dir * 0.95 + Vector3(0.0, 0.22, 0.0)
+	inner_arc.rotation_degrees = Vector3(8.0, base_yaw + 6.0, -10.0)
+	add_child(inner_arc)
+	_vfx_list.append({"node": inner_arc, "life": 0.34, "max_life": 0.34, "grow": 1.55, "rise": 0.22, "fade_alpha": true})
+
+	_spawn_ring_vfx(Vector3(origin.x, 0.28, origin.z) + forward_dir * 2.4, 1.4, 2.1, trail_col, 0.42, 7.8, 0.2)
+
+	var dmg_mult: float = (1.55 + cr * 1.30) * (1.0 + GameState.get_school_bonus("sword"))
+	var poise_dmg: int = 68 if cr >= 0.45 else 44
+	var hit_center: Vector3 = origin + forward_dir * 3.4
+	_check_breakable_props(hit_center, 6.2)
+	var dealt: int = _apply_aoe_damage(hit_center, 6.2, dmg_mult, poise_dmg)
+	if cr >= 0.45:
+		callout_triggered.emit(origin + forward_dir * 2.2 + Vector3(0.0, 1.8, 0.0), "破甲重斩!", Color("#ffe066"))
+		if orbit_camera != null:
+			orbit_camera.add_shake(0.26, 0.22)
+		_trigger_hitstop(0.052)
+	return dealt
 
 func handle_skill(skill_idx: int, origin: Vector3, forward_dir: Vector3) -> int:
 	var total_dmg: int = 0
@@ -908,6 +1027,8 @@ func _apply_aoe_damage(center: Vector3, radius: float, mult: float, poise_dmg: i
 	var hit_any: bool = false
 	var any_crit: bool = false
 	var buff_m: float = _damage_buff_mult if _damage_buff_timer > 0.0 else 1.0
+	if _ward_buff_timer > 0.0:
+		buff_m *= 1.20
 	for e: EnemyActor in enemies.duplicate():
 		if not is_instance_valid(e) or not e.alive:
 			continue
@@ -947,6 +1068,107 @@ func _trigger_perfect_dodge() -> void:
 		XianxiaAudio.play_perfect_dodge()
 	if orbit_camera != null:
 		orbit_camera.add_shake(0.16, 0.14)
+
+func _trigger_perfect_parry(attacker: EnemyActor, proj: Dictionary = {}) -> void:
+	if player == null:
+		return
+	player.on_parry_success()
+	_invuln_timer = maxf(_invuln_timer, 0.50)
+	GameState.spirit = minf(GameState.max_spirit, GameState.spirit + 22.0)
+	GameState.stats_changed.emit()
+	callout_triggered.emit(player.global_position + Vector3(0.0, 2.7, 0.0), "完美弹反!", Color("#ffe066"))
+	_spawn_ring_vfx(Vector3(player.global_position.x, 0.35, player.global_position.z), 1.0, 1.55, Color("#ffe066"), 0.42, 8.8, 0.25)
+	if DisplayServer.get_name() != "headless":
+		XianxiaAudio.play_parry()
+	if orbit_camera != null:
+		orbit_camera.add_shake(0.28, 0.22)
+	if not proj.is_empty():
+		proj["reflected"] = true
+		proj["speed"] = 24.0
+		proj["life"] = 2.4
+		var p_node: Node3D = proj.get("node") as Node3D
+		var cur_dir: Vector3 = proj.get("dir", Vector3(0.0, 0.0, 1.0)) as Vector3
+		var target_enemy: EnemyActor = attacker if (attacker != null and is_instance_valid(attacker) and attacker.alive) else null
+		if target_enemy == null and p_node != null:
+			var best_d: float = 48.0
+			for e: EnemyActor in enemies:
+				if is_instance_valid(e) and e.alive:
+					var d: float = e.global_position.distance_to(p_node.position)
+					if d < best_d:
+						best_d = d
+						target_enemy = e
+		if target_enemy != null and p_node != null:
+			var aim: Vector3 = target_enemy.global_position - p_node.position
+			aim.y = 0.0
+			proj["dir"] = aim.normalized() if aim.length_squared() > 0.01 else -cur_dir
+		else:
+			proj["dir"] = -cur_dir
+		var core: MeshInstance3D = proj.get("core") as MeshInstance3D
+		if core != null:
+			core.material_override = NprRigFactory.make_toon_mat(Color("#7efcf0"), 0, 1.0, false, Color.WHITE, 1.0, Color("#ffe066"), 2.1)
+		var halo: MeshInstance3D = proj.get("halo") as MeshInstance3D
+		if halo != null:
+			halo.material_override = NprRigFactory.make_toon_mat(Color("#ffe066"), 0, 1.0, false, Color.WHITE, 1.0, Color("#ffd464"), 1.8)
+		_trigger_hitstop(0.050)
+		GameState.notice_requested.emit("完美弹反！弹幕反击 · 灵力 +22")
+	else:
+		# Melee or telegraph parry riposte shockwave
+		var hit_dealt: int = _apply_aoe_damage(player.global_position, 6.8, 1.85, 75)
+		if attacker != null and is_instance_valid(attacker) and attacker.alive:
+			if attacker.global_position.distance_to(player.global_position) > 6.8 + (2.4 if attacker.is_boss else 0.8):
+				var r_dmg: int = attacker.take_damage(int(float(GameState.attack_power) * 1.85), player.global_position, 75, true)
+				damage_dealt.emit(attacker.global_position + Vector3(0.0, 2.5, 0.0), r_dmg, true)
+				hit_dealt += r_dmg
+				if attacker.is_boss and attacker.alive:
+					boss_state_changed.emit(true, attacker.display_name, attacker.hp, attacker.max_hp)
+		_trigger_hitstop(0.055)
+		GameState.notice_requested.emit("完美弹反！反击剑波造成 %d 伤害并大幅削韧" % hit_dealt)
+
+func get_consumable_cooldown(cid: String) -> float:
+	return maxf(0.0, float(_consumable_cds.get(cid, 0.0)))
+
+func get_ward_remaining() -> float:
+	return maxf(0.0, _ward_buff_timer)
+
+func use_consumable(cid: String) -> bool:
+	if player == null or not GameState.CONSUMABLE_SPECS.has(cid):
+		return false
+	var spec: Dictionary = GameState.CONSUMABLE_SPECS[cid] as Dictionary
+	if not bool(spec.get("is_combat", false)):
+		return false
+	if get_consumable_cooldown(cid) > 0.0:
+		GameState.notice_requested.emit("「%s」调息中（剩余 %.1fs）" % [str(spec.get("short_name", "")), get_consumable_cooldown(cid)])
+		return false
+	if cid == "heal_pill" and GameState.hp >= GameState.max_hp:
+		GameState.notice_requested.emit("气血已满，无需服用回春灵丹")
+		return false
+	if not GameState.consume_item(cid):
+		GameState.notice_requested.emit("「%s」已耗尽，可赴青莲丹房炼制" % str(spec.get("name", "")))
+		return false
+	_consumable_cds[cid] = float(spec.get("cd", 6.0))
+	match cid:
+		"heal_pill":
+			var gain: int = maxi(20, int(round(float(GameState.max_hp) * 0.45)))
+			GameState.hp = mini(GameState.max_hp, GameState.hp + gain)
+			_spawn_ring_vfx(Vector3(player.global_position.x, 0.25, player.global_position.z), 0.9, 1.35, Color("#4ce8a8"), 0.48, 5.2, 0.6)
+			callout_triggered.emit(player.global_position + Vector3(0.0, 2.5, 0.0), "+%d 气血" % gain, Color("#4ce8a8"))
+			GameState.notice_requested.emit("服下回春灵丹 · 气血 +%d" % gain)
+		"spirit_pill":
+			GameState.spirit = minf(GameState.max_spirit, GameState.spirit + 65.0)
+			player.reduce_skill_cooldowns(0.30)
+			_spawn_ring_vfx(Vector3(player.global_position.x, 0.25, player.global_position.z), 0.9, 1.35, Color("#5ef2e1"), 0.48, 5.6, 0.5)
+			callout_triggered.emit(player.global_position + Vector3(0.0, 2.5, 0.0), "灵力 +65", Color("#5ef2e1"))
+			GameState.notice_requested.emit("服下聚灵凝元丹 · 灵力 +65 且技能冷却 -30%")
+		"ward_talisman":
+			_ward_buff_timer = 10.0
+			_spawn_ring_vfx(Vector3(player.global_position.x, 0.35, player.global_position.z), 1.1, 1.65, Color("#ffd464"), 0.56, 6.0, 0.55)
+			callout_triggered.emit(player.global_position + Vector3(0.0, 2.6, 0.0), "玄罡护体!", Color("#ffd464"))
+			GameState.notice_requested.emit("祭出玄罡金刚符 · 10 秒减伤 45% 且全攻 +20%")
+	if DisplayServer.get_name() != "headless":
+		XianxiaAudio.play_pill_use()
+	GameState.stats_changed.emit()
+	consumable_used.emit(cid)
+	return true
 
 func _spawn_loot_beam(pos: Vector3, rarity: String) -> void:
 	var col: Color = GameState.RARITY_COLORS.get(rarity, Color("#55c69d")) as Color
@@ -1048,6 +1270,12 @@ func _process(delta: float) -> void:
 		_invuln_timer = maxf(0.0, _invuln_timer - delta)
 	if _speed_buff_timer > 0.0:
 		_speed_buff_timer = maxf(0.0, _speed_buff_timer - delta)
+	if _ward_buff_timer > 0.0:
+		_ward_buff_timer = maxf(0.0, _ward_buff_timer - delta)
+	for ck: Variant in _consumable_cds.keys():
+		var cval: float = float(_consumable_cds[ck])
+		if cval > 0.0:
+			_consumable_cds[ck] = maxf(0.0, cval - delta)
 	if player != null:
 		player.speed_buff_mult = 1.32 if _speed_buff_timer > 0.0 else 1.0
 
@@ -1108,16 +1336,47 @@ func _process(delta: float) -> void:
 		var p_dir: Vector3 = bp["dir"] as Vector3
 		p_node.position += p_dir * float(bp["speed"]) * delta
 		p_node.rotation.y += delta * 6.5
-		if player != null and player.global_position.y < 3.2:
+		if bool(bp.get("reflected", false)):
+			var hit_enemy: bool = false
+			for e: EnemyActor in enemies.duplicate():
+				if not is_instance_valid(e) or not e.alive:
+					continue
+				var edist: float = Vector2(e.global_position.x - p_node.position.x, e.global_position.z - p_node.position.z).length()
+				if edist <= (2.4 if e.is_boss else 1.6):
+					var r_dmg: int = maxi(int(bp["damage"]) * 3, int(round(float(GameState.attack_power) * 2.2)))
+					var dealt: int = e.take_damage(r_dmg, p_node.position, 55, true)
+					_spawn_impact_sparks(e.global_position, p_node.position, true)
+					damage_dealt.emit(e.global_position + Vector3(0.0, 2.5, 0.0), dealt, true)
+					callout_triggered.emit(e.global_position + Vector3(0.0, 3.1, 0.0), "弹反命中!", Color("#ffe066"))
+					if e.is_boss and e.alive:
+						boss_state_changed.emit(true, e.display_name, e.hp, e.max_hp)
+					if DisplayServer.get_name() != "headless":
+						XianxiaAudio.play_hit(true)
+					p_node.queue_free()
+					_boss_projectiles.remove_at(pi)
+					hit_enemy = true
+					break
+			if hit_enemy:
+				continue
+		elif player != null and player.global_position.y < 3.2:
 			var hdist: float = Vector2(player.global_position.x - p_node.position.x, player.global_position.z - p_node.position.z).length()
 			if hdist <= 1.65:
-				if player.is_dodge_invuln():
+				if player.is_parry_active():
+					_trigger_perfect_parry(bp.get("owner") as EnemyActor, bp)
+					continue
+				elif player.is_dodge_invuln():
 					_trigger_perfect_dodge()
 					p_node.queue_free()
 					_boss_projectiles.remove_at(pi)
 					continue
 				elif _invuln_timer <= 0.0:
-					_apply_player_damage(int(bp["damage"]))
+					var proj_dmg: int = int(bp["damage"])
+					if player.is_guard_active():
+						proj_dmg = maxi(1, int(round(float(proj_dmg) * 0.45)))
+						callout_triggered.emit(player.global_position + Vector3(0.0, 2.4, 0.0), "格挡", Color("#9fd8ff"))
+						if DisplayServer.get_name() != "headless":
+							XianxiaAudio.play_guard()
+					_apply_player_damage(proj_dmg)
 					p_node.queue_free()
 					_boss_projectiles.remove_at(pi)
 					continue
@@ -1134,6 +1393,7 @@ func _process(delta: float) -> void:
 			var tdmg: int = int(tg["damage"])
 			var tcol: Color = tg["color"] as Color
 			var pat: String = str(tg.get("pattern", "nova_ring"))
+			var tg_owner: EnemyActor = tg.get("owner") as EnemyActor
 			if tnode != null and is_instance_valid(tnode):
 				tnode.queue_free()
 			match pat:
@@ -1146,7 +1406,7 @@ func _process(delta: float) -> void:
 					var n_cnt: int = int(tg.get("proj_count", 8))
 					for k: int in range(n_cnt):
 						var ang: float = float(k) * TAU / float(maxi(1, n_cnt))
-						_spawn_boss_projectile(tpos, Vector3(cos(ang), 0.0, sin(ang)), 12.5, int(round(float(tdmg) * 0.72)), tcol, 3.0)
+						_spawn_boss_projectile(tpos, Vector3(cos(ang), 0.0, sin(ang)), 12.5, int(round(float(tdmg) * 0.72)), tcol, 3.0, tg_owner)
 				"line_barrage":
 					var l_dir: Vector3 = tg.get("dir", Vector3(0.0, 0.0, -1.0)) as Vector3
 					var f_cnt: int = int(tg.get("proj_count", 3))
@@ -1154,7 +1414,7 @@ func _process(delta: float) -> void:
 					for k: int in range(f_cnt):
 						var yaw_off: float = -half_span + (0.24 * float(k) if f_cnt > 1 else 0.0)
 						var p_d: Vector3 = l_dir.rotated(Vector3.UP, yaw_off)
-						_spawn_boss_projectile(tpos, p_d, 15.5, int(round(float(tdmg) * 0.85)), tcol, 2.8)
+						_spawn_boss_projectile(tpos, p_d, 15.5, int(round(float(tdmg) * 0.85)), tcol, 2.8, tg_owner)
 				"charge_cleave":
 					_spawn_ring_vfx(Vector3(tpos.x, 0.35, tpos.z), trad * 0.5, trad, Color("#ffd859"), 0.45, 9.5, 0.25)
 					if orbit_camera != null:
@@ -1165,10 +1425,18 @@ func _process(delta: float) -> void:
 			if player != null and pat != "line_barrage":
 				var pdist: float = Vector2(player.global_position.x - tpos.x, player.global_position.z - tpos.z).length()
 				if pdist <= trad:
-					if player.is_dodge_invuln():
+					if player.is_parry_active():
+						_trigger_perfect_parry(tg_owner, {})
+					elif player.is_dodge_invuln():
 						_trigger_perfect_dodge()
 					elif _invuln_timer <= 0.0:
-						_apply_player_damage(tdmg)
+						var hit_tdmg: int = tdmg
+						if player.is_guard_active():
+							hit_tdmg = maxi(1, int(round(float(hit_tdmg) * 0.45)))
+							callout_triggered.emit(player.global_position + Vector3(0.0, 2.4, 0.0), "格挡", Color("#9fd8ff"))
+							if DisplayServer.get_name() != "headless":
+								XianxiaAudio.play_guard()
+						_apply_player_damage(hit_tdmg)
 			_telegraphs.remove_at(ti)
 
 	# Update loot beams magnet pickup
@@ -1199,10 +1467,18 @@ func _process(delta: float) -> void:
 				continue
 			var dmg: int = e.tick_ai(delta, player.global_position, player.is_flying)
 			if dmg > 0:
-				if player.is_dodge_invuln():
+				if player.is_parry_active():
+					_trigger_perfect_parry(e, {})
+				elif player.is_dodge_invuln():
 					_trigger_perfect_dodge()
 				elif _invuln_timer <= 0.0:
-					_apply_player_damage(dmg)
+					var eff_dmg: int = dmg
+					if player.is_guard_active():
+						eff_dmg = maxi(1, int(round(float(eff_dmg) * 0.45)))
+						callout_triggered.emit(player.global_position + Vector3(0.0, 2.4, 0.0), "格挡", Color("#9fd8ff"))
+						if DisplayServer.get_name() != "headless":
+							XianxiaAudio.play_guard()
+					_apply_player_damage(eff_dmg)
 					if e.is_elite and e.elite_affix == "vampiric" and e.alive:
 						var healed: int = e.heal_vampiric()
 						if healed > 0:
@@ -1212,7 +1488,10 @@ func _process(delta: float) -> void:
 func _apply_player_damage(raw_dmg: int) -> void:
 	if player == null:
 		return
-	var taken: int = GameState.take_damage(raw_dmg)
+	var eff_raw: int = raw_dmg
+	if _ward_buff_timer > 0.0:
+		eff_raw = maxi(1, int(round(float(eff_raw) * 0.55)))
+	var taken: int = GameState.take_damage(eff_raw)
 	player.trigger_hit_flash()
 	damage_dealt.emit(player.global_position + Vector3(0.0, 2.0, 0.0), taken, false)
 	if GameState.hp <= 0:

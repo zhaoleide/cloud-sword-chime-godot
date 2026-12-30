@@ -152,6 +152,31 @@ func play_victory() -> void:
 		return
 	_play_wav(_cached_tone("victory", 329.63, 0.95, 0.34, "fanfare"), -7.5)
 
+func play_parry() -> void:
+	if _sfx_muted or _sfx_pool.is_empty():
+		return
+	_play_wav(_cached_tone("parry", 880.0, 0.36, 0.38, "shatter"), -6.0)
+
+func play_guard() -> void:
+	if _sfx_muted or _sfx_pool.is_empty():
+		return
+	_play_wav(_cached_tone("guard", 320.0, 0.15, 0.26, "whoosh", 135.0), -9.0)
+
+func play_heavy_slash() -> void:
+	if _sfx_muted or _sfx_pool.is_empty():
+		return
+	_play_wav(_cached_tone("heavy_slash", 215.0, 0.30, 0.36, "noise_boom", 56.0), -6.8)
+
+func play_pill_use() -> void:
+	if _sfx_muted or _sfx_pool.is_empty():
+		return
+	_play_wav(_cached_tone("pill_use", 523.25, 0.38, 0.30, "arp_up"), -8.5)
+
+func play_boss_entrance() -> void:
+	if _sfx_muted or _sfx_pool.is_empty():
+		return
+	_play_wav(_cached_tone("boss_entrance", 112.0, 0.85, 0.42, "roar", 46.0), -6.2)
+
 func _build_tone(freq: float, dur: float, amp: float, mode: String, freq_end: float = -1.0) -> AudioStreamWAV:
 	var sample_rate: int = 22050
 	var frames: int = maxi(64, int(sample_rate * dur))

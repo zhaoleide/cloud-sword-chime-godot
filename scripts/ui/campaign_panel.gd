@@ -7,6 +7,7 @@ signal secret_realm_enter_requested(realm_id: String, tier: int)
 signal return_to_town_requested
 signal breakthrough_requested
 signal boss_summon_requested
+signal consumable_use_requested(cid: String)
 
 var _tabs: TabContainer = null
 var _font: Font = null
@@ -19,6 +20,7 @@ var _secret_vbox: VBoxContainer = null
 var _forge_vbox: VBoxContainer = null
 var _arts_vbox: VBoxContainer = null
 var _treasure_vbox: VBoxContainer = null
+var _alchemy_vbox: VBoxContainer = null
 var _realm_info_lbl: RichTextLabel = null
 var _slots_info_lbl: RichTextLabel = null
 var _save_slot_btns: Array[Button] = []
@@ -78,9 +80,14 @@ func setup(font: Font) -> void:
 	_forge_vbox = _add_scroll_tab("炼器与背包")
 	_arts_vbox = _add_scroll_tab("藏经神通")
 	_treasure_vbox = _add_scroll_tab("本命法宝")
+	_alchemy_vbox = _add_scroll_tab("青莲丹房")
 	_build_realm_and_slots_tab()
 
 	_tabs.tab_changed.connect(func(_idx: int) -> void: refresh())
+	GameState.consumables_changed.connect(func() -> void:
+		if visible:
+			refresh()
+	)
 	refresh()
 
 func _add_scroll_tab(tab_name: String) -> VBoxContainer:
@@ -197,6 +204,7 @@ func refresh() -> void:
 	_rebuild_forge_tab()
 	_rebuild_arts_tab()
 	_rebuild_treasure_tab()
+	_rebuild_alchemy_tab()
 	_refresh_realm_tab()
 
 func _clear_children(node: Node) -> void:
@@ -714,6 +722,84 @@ func _rebuild_treasure_tab() -> void:
 			refresh()
 		)
 		btns.add_child(up_b)
+
+func _rebuild_alchemy_tab() -> void:
+	if _alchemy_vbox == null:
+		return
+	_clear_children(_alchemy_vbox)
+	var hdr: Label = Label.new()
+	hdr.text = "灵石：%d   |   玄铁：%d   |   破境丹：%d   |   回春丹 ×%d · 聚灵丹 ×%d · 金刚符 ×%d" % [
+		GameState.spirit_stones,
+		GameState.iron,
+		GameState.pills,
+		GameState.get_consumable_count("heal_pill"),
+		GameState.get_consumable_count("spirit_pill"),
+		GameState.get_consumable_count("ward_talisman"),
+	]
+	hdr.add_theme_font_size_override("font_size", 14)
+	hdr.add_theme_color_override("font_color", Color("#19403e"))
+	_alchemy_vbox.add_child(hdr)
+
+	for cid: String in GameState.CONSUMABLE_ORDER:
+		if not GameState.CONSUMABLE_SPECS.has(cid):
+			continue
+		var spec: Dictionary = GameState.CONSUMABLE_SPECS[cid] as Dictionary
+		var c_col: Color = Color(str(spec.get("color", "#4ce8a8")))
+		var own_cnt: int = GameState.get_consumable_count(cid)
+		var st_cost: int = int(spec.get("stones", 0))
+		var ir_cost: int = int(spec.get("iron", 0))
+		var is_combat: bool = bool(spec.get("is_combat", false))
+		var card: PanelContainer = _make_card(c_col)
+		_alchemy_vbox.add_child(card)
+		var h: HBoxContainer = HBoxContainer.new()
+		h.add_theme_constant_override("separation", 10)
+		card.add_child(h)
+
+		var v: VBoxContainer = VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_theme_constant_override("separation", 3)
+		h.add_child(v)
+
+		var tl: Label = Label.new()
+		tl.text = "「%s」  [%s]   持有 ×%d" % [str(spec.get("name", cid)), str(spec.get("hotkey", "")), own_cnt]
+		tl.add_theme_font_size_override("font_size", 15)
+		tl.add_theme_color_override("font_color", Color("#1b3f3d"))
+		v.add_child(tl)
+
+		var sl: Label = Label.new()
+		sl.text = "%s\n炼制消耗：灵石 %d · 玄铁 %d" % [str(spec.get("desc", "")), st_cost, ir_cost]
+		sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sl.add_theme_font_size_override("font_size", 12)
+		sl.add_theme_color_override("font_color", Color("#403a30"))
+		v.add_child(sl)
+
+		var btns: VBoxContainer = VBoxContainer.new()
+		btns.add_theme_constant_override("separation", 5)
+		h.add_child(btns)
+
+		var craft_b: Button = Button.new()
+		craft_b.custom_minimum_size = Vector2(106, 32)
+		craft_b.text = "开炉炼制"
+		craft_b.disabled = GameState.spirit_stones < st_cost or GameState.iron < ir_cost
+		_style_btn(craft_b, c_col.darkened(0.28))
+		var cap_cid: String = cid
+		craft_b.pressed.connect(func() -> void:
+			GameState.craft_consumable(cap_cid)
+			refresh()
+		)
+		btns.add_child(craft_b)
+
+		if is_combat:
+			var use_b: Button = Button.new()
+			use_b.custom_minimum_size = Vector2(106, 30)
+			use_b.text = "立即服用"
+			use_b.disabled = own_cnt <= 0
+			_style_btn(use_b, Color("#246b67"))
+			use_b.pressed.connect(func() -> void:
+				consumable_use_requested.emit(cap_cid)
+				refresh()
+			)
+			btns.add_child(use_b)
 
 func _refresh_realm_tab() -> void:
 	for i: int in range(_save_slot_btns.size()):

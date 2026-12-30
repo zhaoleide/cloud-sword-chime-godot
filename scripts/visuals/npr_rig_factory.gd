@@ -259,6 +259,7 @@ static func build_humanoid_rig(
 	right_arm.add_child(weapon_pivot)
 	if is_hero:
 		var sword: Node3D = build_sword_mesh(Color("#80f2e4"), Color("#e8bc54"))
+		sword.name = "HeldSword"
 		weapon_pivot.add_child(sword)
 
 	# Floating immortal Realm Halo Ring behind back
@@ -985,3 +986,170 @@ static func build_return_portal(label_text: String, accent: Color) -> Node3D:
 	root.add_child(lbl)
 	return root
 
+static var _soft_particle_tex: ImageTexture = null
+
+static func get_soft_particle_texture() -> ImageTexture:
+	if _soft_particle_tex != null:
+		return _soft_particle_tex
+	var sz: int = 24
+	var img: Image = Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var half: float = float(sz - 1) * 0.5
+	for y: int in range(sz):
+		for x: int in range(sz):
+			var dx: float = (float(x) - half) / half
+			var dy: float = (float(y) - half) / half
+			var r: float = sqrt(dx * dx + dy * dy)
+			var a: float = clampf(1.0 - r, 0.0, 1.0)
+			a = a * a * (3.0 - 2.0 * a)
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
+	_soft_particle_tex = ImageTexture.create_from_image(img)
+	return _soft_particle_tex
+
+static func build_ambient_weather_particles(weather_kind: String, area_extent: Vector3 = Vector3(54.0, 18.0, 54.0)) -> GPUParticles3D:
+	var amount: int = 150
+	var life: float = 5.5
+	var col_a: Color = Color("#d8fff8")
+	var col_b: Color = Color("#fff2c4")
+	var dir: Vector3 = Vector3(0.35, 0.85, 0.25)
+	var spread: float = 38.0
+	var vel_min: float = 0.6
+	var vel_max: float = 1.6
+	var grav: Vector3 = Vector3(0.0, 0.05, 0.0)
+	var quad_size: Vector2 = Vector2(0.38, 0.38)
+	var billboard: bool = true
+	var ang_vel: float = 0.0
+
+	match weather_kind:
+		"bamboo_leaves":
+			amount = 190
+			life = 6.2
+			col_a = Color("#45c774")
+			col_b = Color("#9ef2a6")
+			dir = Vector3(0.75, -0.65, 0.32)
+			spread = 28.0
+			vel_min = 1.8
+			vel_max = 3.6
+			grav = Vector3(0.35, -0.6, 0.15)
+			quad_size = Vector2(0.55, 0.20)
+			billboard = false
+			ang_vel = 95.0
+		"demon_embers":
+			amount = 240
+			life = 3.8
+			col_a = Color("#ff6224")
+			col_b = Color("#ffd257")
+			dir = Vector3(0.18, 1.0, 0.12)
+			spread = 26.0
+			vel_min = 2.8
+			vel_max = 5.4
+			grav = Vector3(0.15, 0.8, 0.1)
+			quad_size = Vector2(0.42, 0.42)
+		"immortal_snow":
+			amount = 220
+			life = 6.4
+			col_a = Color("#eef9ff")
+			col_b = Color("#a6e3ff")
+			dir = Vector3(0.30, -1.0, 0.18)
+			spread = 22.0
+			vel_min = 2.2
+			vel_max = 3.8
+			grav = Vector3(0.12, -0.35, 0.08)
+			quad_size = Vector2(0.38, 0.38)
+		"immortal_petals":
+			amount = 180
+			life = 6.5
+			col_a = Color("#ffb8cf")
+			col_b = Color("#fff0f5")
+			dir = Vector3(0.55, -0.78, 0.28)
+			spread = 32.0
+			vel_min = 1.2
+			vel_max = 2.5
+			grav = Vector3(0.22, -0.4, 0.12)
+			quad_size = Vector2(0.46, 0.28)
+			billboard = false
+			ang_vel = 75.0
+		"divine_stars":
+			amount = 210
+			life = 5.8
+			col_a = Color("#ffe484")
+			col_b = Color("#c0a6ff")
+			dir = Vector3(0.10, 0.45, 0.10)
+			spread = 68.0
+			vel_min = 0.5
+			vel_max = 1.4
+			grav = Vector3(0.0, 0.06, 0.0)
+			quad_size = Vector2(0.44, 0.44)
+		"mortal_motes":
+			amount = 150
+			life = 5.4
+			col_a = Color("#f5ecc8")
+			col_b = Color("#7efcf0")
+			dir = Vector3(0.28, 0.65, 0.22)
+			spread = 45.0
+			vel_min = 0.6
+			vel_max = 1.5
+			grav = Vector3(0.08, 0.04, 0.05)
+			quad_size = Vector2(0.36, 0.36)
+		_:
+			# town_mist
+			amount = 140
+			life = 5.8
+			col_a = Color("#d8fff8")
+			col_b = Color("#fff2c4")
+			dir = Vector3(0.25, 0.85, 0.20)
+			spread = 42.0
+			vel_min = 0.5
+			vel_max = 1.4
+			grav = Vector3(0.05, 0.05, 0.05)
+			quad_size = Vector2(0.38, 0.38)
+
+	var pmat: ParticleProcessMaterial = ParticleProcessMaterial.new()
+	pmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pmat.emission_box_extents = area_extent * 0.5
+	pmat.direction = dir.normalized()
+	pmat.spread = spread
+	pmat.initial_velocity_min = vel_min
+	pmat.initial_velocity_max = vel_max
+	pmat.gravity = grav
+	pmat.scale_min = 0.65
+	pmat.scale_max = 1.35
+	if ang_vel > 0.0:
+		pmat.angular_velocity_min = -ang_vel
+		pmat.angular_velocity_max = ang_vel
+
+	var grad: Gradient = Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.22, 0.72, 1.0])
+	grad.colors = PackedColorArray([
+		Color(col_a.r, col_a.g, col_a.b, 0.0),
+		Color(col_a.r, col_a.g, col_a.b, 0.90),
+		Color(col_b.r, col_b.g, col_b.b, 0.82),
+		Color(col_b.r, col_b.g, col_b.b, 0.0),
+	])
+	var ramp: GradientTexture1D = GradientTexture1D.new()
+	ramp.gradient = grad
+	pmat.color_ramp = ramp
+
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if billboard:
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		mat.albedo_texture = get_soft_particle_texture()
+
+	var qm: QuadMesh = QuadMesh.new()
+	qm.size = quad_size
+	qm.material = mat
+
+	var gp: GPUParticles3D = GPUParticles3D.new()
+	gp.name = "AmbientWeather_" + weather_kind
+	gp.amount = amount
+	gp.lifetime = life
+	gp.preprocess = 2.5
+	gp.visibility_aabb = AABB(Vector3(-85.0, -15.0, -85.0), Vector3(170.0, 65.0, 170.0))
+	gp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gp.process_material = pmat
+	gp.draw_pass_1 = qm
+	gp.emitting = true
+	return gp
