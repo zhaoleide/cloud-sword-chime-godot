@@ -2,6 +2,7 @@ extends Node
 
 const USER_MODELS_DIR: String = "user://custom_models"
 const TOON_TEX_SHADER: Shader = preload("res://shaders/npr_toon_textured.gdshader")
+const TOON_TEX_CULL_SHADER: Shader = preload("res://shaders/npr_toon_textured_cull.gdshader")
 const OUTLINE_SHADER: Shader = preload("res://shaders/toon_outline.gdshader")
 
 const SLOTS: Dictionary = {
@@ -42,10 +43,22 @@ const SLOTS: Dictionary = {
 
 var _loaded_sources: Dictionary = {}
 var _outline_cache: Dictionary = {}
+var _prototype_cache: Dictionary = {}
+var _prototype_sources: Dictionary = {}
 
 func _ready() -> void:
 	for cat: String in ["player", "npcs", "enemies", "architecture"]:
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(USER_MODELS_DIR + "/" + cat))
+
+func _exit_tree() -> void:
+	for proto: Variant in _prototype_cache.values():
+		if proto is Node and is_instance_valid(proto):
+			(proto as Node).free()
+	_prototype_cache.clear()
+	_prototype_sources.clear()
+
+func get_prototype_cache_size() -> int:
+	return _prototype_cache.size()
 
 func get_user_models_display_path() -> String:
 	return ProjectSettings.globalize_path(USER_MODELS_DIR)
@@ -106,7 +119,11 @@ func try_load_slot(slot_id: String, target_height: float = -1.0) -> Node3D:
 					_record_source(slot_id, "外部热替换: " + user_path)
 					return wrapped
 
-	# 2. Bundled project resource in res://assets/models/<slot>.(tscn|glb|gltf|vrm)
+	# 2. Bundled project resource in res://assets/models/<slot>.(tscn|glb|gltf|vrm) (prototype cached)
+	var cache_key: String = "%s|%.3f" % [slot_id, final_h]
+	if _prototype_cache.has(cache_key) and is_instance_valid(_prototype_cache[cache_key]):
+		_record_source(slot_id, str(_prototype_sources.get(cache_key, "")))
+		return (_prototype_cache[cache_key] as Node3D).duplicate() as Node3D
 	for cid: String in candidates:
 		for ext: String in ["tscn", "glb", "gltf", "vrm"]:
 			var res_path: String = "res://assets/models/%s.%s" % [cid, ext]
@@ -115,9 +132,12 @@ func try_load_slot(slot_id: String, target_height: float = -1.0) -> Node3D:
 				if packed is PackedScene:
 					var inst: Node = (packed as PackedScene).instantiate()
 					if inst is Node3D:
-						var wrapped: Node3D = _normalize_model(inst as Node3D, final_h, slot_id)
-						_record_source(slot_id, "工程内置: " + res_path)
-						return wrapped
+						var proto_wrapped: Node3D = _normalize_model(inst as Node3D, final_h, slot_id)
+						var src_msg: String = "工程内置: " + res_path
+						_prototype_cache[cache_key] = proto_wrapped
+						_prototype_sources[cache_key] = src_msg
+						_record_source(slot_id, src_msg)
+						return proto_wrapped.duplicate() as Node3D
 
 	_record_source(slot_id, "内置程序化三渲二模型")
 	return null
@@ -180,7 +200,7 @@ func _apply_npr_toon_materials(node: Node, use_outline: bool, outline_w: float) 
 
 func _convert_std_to_toon(std: StandardMaterial3D, use_outline: bool, outline_w: float) -> ShaderMaterial:
 	var mat: ShaderMaterial = ShaderMaterial.new()
-	mat.shader = TOON_TEX_SHADER
+	mat.shader = TOON_TEX_SHADER if std.cull_mode == BaseMaterial3D.CULL_DISABLED else TOON_TEX_CULL_SHADER
 	mat.set_shader_parameter("albedo_color", std.albedo_color)
 	var has_alb_tex: bool = std.albedo_texture != null
 	mat.set_shader_parameter("has_albedo_texture", has_alb_tex)
