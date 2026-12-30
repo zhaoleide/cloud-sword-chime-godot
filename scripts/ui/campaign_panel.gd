@@ -21,6 +21,7 @@ var _arts_vbox: VBoxContainer = null
 var _treasure_vbox: VBoxContainer = null
 var _realm_info_lbl: RichTextLabel = null
 var _slots_info_lbl: RichTextLabel = null
+var _save_slot_btns: Array[Button] = []
 
 func setup(font: Font) -> void:
 	_font = font
@@ -124,12 +125,32 @@ func _build_realm_and_slots_tab() -> void:
 	foot.add_theme_constant_override("separation", 8)
 	page.add_child(foot)
 
+	var slot_lbl: Label = Label.new()
+	slot_lbl.text = "存档槽："
+	slot_lbl.add_theme_font_size_override("font_size", 13)
+	slot_lbl.add_theme_color_override("font_color", Color("#25211a"))
+	foot.add_child(slot_lbl)
+
+	for s_idx: int in range(1, GameState.MAX_SAVE_SLOTS + 1):
+		var sp_b: Button = Button.new()
+		sp_b.text = "档%d" % s_idx
+		sp_b.custom_minimum_size = Vector2(46, 32)
+		var cap_s: int = s_idx
+		_style_btn(sp_b, Color("#1e625e") if s_idx == GameState.active_save_slot else Color("#70685b"))
+		sp_b.pressed.connect(func() -> void:
+			GameState.select_save_slot(cap_s)
+			refresh()
+		)
+		foot.add_child(sp_b)
+		_save_slot_btns.append(sp_b)
+
 	var save_b: Button = Button.new()
 	save_b.text = "手动存档"
 	_style_btn(save_b, Color("#246b67"))
 	save_b.pressed.connect(func() -> void:
 		if GameState.save_game():
-			GameState.notice_requested.emit("仙途存档已写入本地")
+			GameState.notice_requested.emit("仙途存档已写入档位 %d" % GameState.active_save_slot)
+			refresh()
 	)
 	foot.add_child(save_b)
 
@@ -138,7 +159,7 @@ func _build_realm_and_slots_tab() -> void:
 	_style_btn(load_b, Color("#3b6e8c"))
 	load_b.pressed.connect(func() -> void:
 		if GameState.load_game():
-			GameState.notice_requested.emit("已读取存档进度")
+			GameState.notice_requested.emit("已读取档位 %d 存档进度" % GameState.active_save_slot)
 			refresh()
 	)
 	foot.add_child(load_b)
@@ -695,9 +716,16 @@ func _rebuild_treasure_tab() -> void:
 		btns.add_child(up_b)
 
 func _refresh_realm_tab() -> void:
+	for i: int in range(_save_slot_btns.size()):
+		var s_num: int = i + 1
+		var is_sel: bool = (s_num == GameState.active_save_slot)
+		_style_btn(_save_slot_btns[i], Color("#1e625e") if is_sel else Color("#70685b"))
+	var slot_sum: Dictionary = GameState.get_save_slot_summary(GameState.active_save_slot)
+	var slot_txt: String = ("已存（%s Lv.%d · 战力 %d）" % [str(slot_sum["realm_name"]), int(slot_sum["level"]), int(slot_sum["combat_power"])]) if bool(slot_sum["exists"]) else "空档"
 	var r: Dictionary = GameState.get_current_realm()
 	var nxt: Dictionary = GameState.get_next_realm()
-	var info: String = "[b]当前境界：[/b]%s（%s）\n" % [str(r.get("name", "")), str(r.get("formName", ""))]
+	var info: String = "[b]当前存档档位：[/b]档位 %d — %s\n" % [GameState.active_save_slot, slot_txt]
+	info += "[b]当前境界：[/b]%s（%s）\n" % [str(r.get("name", "")), str(r.get("formName", ""))]
 	info += "[b]等级 / 战力：[/b]Lv.%d  /  %d\n" % [GameState.level, GameState.get_combat_power()]
 	info += "[b]灵石 / 玄铁 / 破境丹：[/b]%d / %d / %d 枚\n" % [GameState.spirit_stones, GameState.iron, GameState.pills]
 	info += "[b]悟道点 / 器灵精华：[/b]%d / %d\n" % [GameState.dao_points, GameState.essence]

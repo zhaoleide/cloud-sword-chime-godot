@@ -11,7 +11,9 @@ signal treasure_changed(treasure_id: String)
 signal difficulty_changed(diff_id: String)
 
 const SAVE_PATH: String = "user://save_slot_1.json"
+const MAX_SAVE_SLOTS: int = 3
 const DATA_PATH: String = "res://data/game_data.json"
+var active_save_slot: int = 1
 
 const QUALITY_ORDER: Array[String] = ["performance", "balanced", "ultra"]
 const QUALITY_LABELS: Dictionary = {
@@ -240,8 +242,68 @@ func _next_item_uid() -> String:
 	_item_uid_seq += 1
 	return "eq_%d_%d" % [_item_uid_seq, _rng.randi_range(1000, 9999)]
 
-func has_save_file(path: String = SAVE_PATH) -> bool:
-	return FileAccess.file_exists(path)
+func get_slot_path(slot: int = -1) -> String:
+	var eff: int = active_save_slot if slot < 1 else slot
+	eff = clampi(eff, 1, MAX_SAVE_SLOTS)
+	return "user://save_slot_%d.json" % eff
+
+func select_save_slot(slot: int) -> int:
+	active_save_slot = clampi(slot, 1, MAX_SAVE_SLOTS)
+	return active_save_slot
+
+func has_save_file(path: String = "") -> bool:
+	var target: String = get_slot_path() if path.is_empty() else path
+	return FileAccess.file_exists(target)
+
+func has_any_save_file() -> bool:
+	for s: int in range(1, MAX_SAVE_SLOTS + 1):
+		if FileAccess.file_exists(get_slot_path(s)):
+			return true
+	return false
+
+func get_save_slot_summary(slot: int) -> Dictionary:
+	var eff: int = clampi(slot, 1, MAX_SAVE_SLOTS)
+	var p: String = get_slot_path(eff)
+	if not FileAccess.file_exists(p):
+		return {
+			"slot": eff,
+			"exists": false,
+			"realm_name": "",
+			"level": 0,
+			"unlocked_chapter": 1,
+			"cleared_count": 0,
+			"combat_power": 0,
+			"saved_at": "",
+		}
+	var f: FileAccess = FileAccess.open(p, FileAccess.READ)
+	if f == null:
+		return {"slot": eff, "exists": false, "realm_name": "", "level": 0, "unlocked_chapter": 1, "cleared_count": 0, "combat_power": 0, "saved_at": ""}
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {"slot": eff, "exists": false, "realm_name": "", "level": 0, "unlocked_chapter": 1, "cleared_count": 0, "combat_power": 0, "saved_at": ""}
+	var d: Dictionary = parsed as Dictionary
+	var r_idx: int = clampi(int(d.get("realm_index", 0)), 0, maxi(0, realms.size() - 1))
+	var r_name: String = str(realms[r_idx].get("name", "凡胎境")) if not realms.is_empty() else "凡胎境"
+	var clr: Variant = d.get("cleared_chapters", [])
+	var clr_cnt: int = (clr as Array).size() if typeof(clr) == TYPE_ARRAY else 0
+	return {
+		"slot": eff,
+		"exists": true,
+		"realm_name": r_name,
+		"level": maxi(1, int(d.get("level", 1))),
+		"unlocked_chapter": clampi(int(d.get("unlocked_chapter", 1)), 1, 12),
+		"cleared_count": clr_cnt,
+		"combat_power": int(d.get("combat_power", 0)),
+		"saved_at": str(d.get("saved_at", "")),
+	}
+
+func delete_save_slot(slot: int) -> bool:
+	var p: String = get_slot_path(slot)
+	if not FileAccess.file_exists(p):
+		return false
+	var err: Error = DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	return err == OK
 
 func _init_starter_gear() -> void:
 	if equipped.is_empty():
@@ -710,7 +772,7 @@ func get_treasure_cd_cut() -> float:
 	var stars: float = float(maxi(1, int(unlocked_treasures.get(equipped_treasure_id, 1))))
 	return clampf(float(eq_t.get("cdCutBonus", 0.0)) * stars, 0.0, 0.45)
 
-func record_kill(is_boss: bool = false, boss_label: String = "", enemy_level: int = 1) -> void:
+func record_kill(is_boss: bool = false, boss_label: String = "", enemy_level: int = 1, is_elite: bool = false) -> void:
 	kills += 1
 	quest_kills += 1
 	var eff_lv: int = maxi(1, enemy_level)
@@ -729,6 +791,9 @@ func record_kill(is_boss: bool = false, boss_label: String = "", enemy_level: in
 
 	var base_xp: float = float(180 + eff_lv * 16) if is_boss else float(34 + eff_lv * 5)
 	var base_stones: float = float(240 + eff_lv * 18) if is_boss else float(28 + eff_lv * 4)
+	if is_elite and not is_boss:
+		base_xp *= 1.85
+		base_stones *= 1.85
 	var xp_gain: int = int(round(base_xp * xp_mult * soul_mult * sr_xp))
 	var stone_gain: int = int(round(base_stones * soul_mult * sr_stone))
 	add_xp(xp_gain)
@@ -740,10 +805,14 @@ func record_kill(is_boss: bool = false, boss_label: String = "", enemy_level: in
 		notice_requested.emit("斩破%s！获得破境丹 ×1、灵石 +%d" % [shown_boss, stone_gain])
 		if DisplayServer.get_name() != "headless":
 			XianxiaAudio.play_breakthrough()
+	elif is_elite:
+		iron += 8
+		var shown_el: String = boss_label if not boss_label.is_empty() else "精英妖邪"
+		notice_requested.emit("斩杀精英「%s」！获灵石 +%d、玄铁 +8 与灵品法器" % [shown_el, stone_gain])
 	# Gear drop roll
 	var drop_chance: float = clampf(0.34 * float(diff.get("dropRateMult", 1.0)) * sr_drop, 0.25, 0.90)
-	if is_boss or _rng.randf() < drop_chance:
-		var drop: Dictionary = roll_scaled_equipment(eff_lv, "", is_boss)
+	if is_boss or is_elite or _rng.randf() < drop_chance:
+		var drop: Dictionary = roll_scaled_equipment(eff_lv, "spirit" if (is_elite and not is_boss) else "", is_boss or is_elite)
 		inventory.append(drop)
 		loot_acquired.emit(drop)
 	quest_updated.emit()
@@ -1148,20 +1217,25 @@ func get_save_dict() -> Dictionary:
 		"bgm_muted": bgm_muted,
 		"sfx_muted": sfx_muted,
 		"camera_sensitivity": camera_sensitivity,
+		"save_slot": active_save_slot,
+		"combat_power": get_combat_power(),
+		"saved_at": Time.get_datetime_string_from_system(false, true),
 	}
 
-func save_game(path: String = SAVE_PATH) -> bool:
-	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+func save_game(path: String = "") -> bool:
+	var target: String = get_slot_path(active_save_slot) if path.is_empty() else path
+	var f: FileAccess = FileAccess.open(target, FileAccess.WRITE)
 	if f == null:
 		return false
 	f.store_string(JSON.stringify(get_save_dict(), "\t"))
 	f.close()
 	return true
 
-func load_game(path: String = SAVE_PATH) -> bool:
-	if not FileAccess.file_exists(path):
+func load_game(path: String = "") -> bool:
+	var target: String = get_slot_path(active_save_slot) if path.is_empty() else path
+	if not FileAccess.file_exists(target):
 		return false
-	var f: FileAccess = FileAccess.open(path, FileAccess.READ)
+	var f: FileAccess = FileAccess.open(target, FileAccess.READ)
 	if f == null:
 		return false
 	var txt: String = f.get_as_text()

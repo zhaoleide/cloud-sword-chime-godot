@@ -74,6 +74,8 @@ var _set_bgm_btn: Button = null
 var _set_sfx_btn: Button = null
 var _set_sens_lbl: Label = null
 var _set_sens_slider: HSlider = null
+var _set_slot_btns: Array[Button] = []
+var _set_quick_save_btn: Button = null
 
 var _skill_cd_lbls: Array[Label] = []
 var _dodge_cd_lbl: Label = null
@@ -117,9 +119,16 @@ class _MiniRadar extends Control:
 		for en: Dictionary in enemies:
 			var ep: Vector2 = en.get("pos", Vector2.ZERO) as Vector2
 			var is_b: bool = bool(en.get("is_boss", false))
+			var is_el: bool = bool(en.get("is_elite", false))
 			var mp2: Vector2 = c + (ep - player_pos) * scale_m
 			if mp2.distance_to(c) < r - 3.0:
-				draw_circle(mp2, 5.0 if is_b else 2.6, Color("#ff4936") if is_b else Color("#ff9860"))
+				if is_b:
+					draw_circle(mp2, 5.2, Color("#ff4936"))
+				elif is_el:
+					draw_circle(mp2, 4.6, Color("#1a140d"))
+					draw_circle(mp2, 3.8, Color("#ffd859"))
+				else:
+					draw_circle(mp2, 2.6, Color("#ff9860"))
 		draw_circle(c, 4.5, Color("#7efcf0"))
 
 func _ready() -> void:
@@ -651,14 +660,14 @@ func _build_settings_modal(root: Control) -> void:
 	_settings_modal.set_anchors_preset(Control.PRESET_CENTER)
 	_settings_modal.offset_left = -250
 	_settings_modal.offset_right = 250
-	_settings_modal.offset_top = -230
-	_settings_modal.offset_bottom = 230
+	_settings_modal.offset_top = -255
+	_settings_modal.offset_bottom = 255
 	_settings_modal.visible = false
 	_settings_modal.add_theme_stylebox_override("panel", _make_panel_style(Color(0.96, 0.93, 0.86, 0.97), Color(0.76, 0.58, 0.22, 0.95), 12))
 	root.add_child(_settings_modal)
 
 	var v: VBoxContainer = VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
+	v.add_theme_constant_override("separation", 9)
 	_settings_modal.add_child(v)
 
 	var title: Label = Label.new()
@@ -722,15 +731,35 @@ func _build_settings_modal(root: Control) -> void:
 	)
 	sens_row.add_child(_set_sens_slider)
 
-	var quick_save_b: Button = Button.new()
-	quick_save_b.text = "立即存档"
-	quick_save_b.custom_minimum_size = Vector2(0, 38)
-	_style_modal_btn(quick_save_b, Color("#9e5a22"))
-	quick_save_b.pressed.connect(func() -> void:
+	var slot_row: HBoxContainer = HBoxContainer.new()
+	slot_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	slot_row.add_theme_constant_override("separation", 8)
+	v.add_child(slot_row)
+	var slot_names: Array[String] = ["档一", "档二", "档三"]
+	_set_slot_btns.clear()
+	for s_i: int in range(1, GameState.MAX_SAVE_SLOTS + 1):
+		var sp_b: Button = Button.new()
+		sp_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sp_b.custom_minimum_size = Vector2(0, 34)
+		sp_b.text = slot_names[s_i - 1]
+		var cap_s: int = s_i
+		sp_b.pressed.connect(func() -> void:
+			GameState.select_save_slot(cap_s)
+			refresh_settings_ui()
+		)
+		slot_row.add_child(sp_b)
+		_set_slot_btns.append(sp_b)
+
+	_set_quick_save_btn = Button.new()
+	_set_quick_save_btn.text = "立即存档（档位 1）"
+	_set_quick_save_btn.custom_minimum_size = Vector2(0, 38)
+	_style_modal_btn(_set_quick_save_btn, Color("#9e5a22"))
+	_set_quick_save_btn.pressed.connect(func() -> void:
 		if GameState.save_game():
-			GameState.notice_requested.emit("仙途存档已保存")
+			GameState.notice_requested.emit("仙途存档已保存至档位 %d" % GameState.active_save_slot)
+			refresh_settings_ui()
 	)
-	v.add_child(quick_save_b)
+	v.add_child(_set_quick_save_btn)
 
 	var keys_panel: PanelContainer = PanelContainer.new()
 	keys_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.90, 0.86, 0.78, 0.92), Color(0.70, 0.60, 0.42, 0.65), 7))
@@ -810,6 +839,19 @@ func refresh_settings_ui() -> void:
 		_set_sens_slider.set_value_no_signal(GameState.camera_sensitivity)
 	if _set_sens_lbl != null:
 		_set_sens_lbl.text = "视角灵敏度：%.2fx" % GameState.camera_sensitivity
+	var slot_names: Array[String] = ["档一", "档二", "档三"]
+	for i: int in range(_set_slot_btns.size()):
+		var s_num: int = i + 1
+		var info: Dictionary = GameState.get_save_slot_summary(s_num)
+		var is_sel: bool = (s_num == GameState.active_save_slot)
+		_set_slot_btns[i].text = "%s · %s" % [slot_names[i], ("Lv.%d" % int(info["level"])) if bool(info["exists"]) else "空"]
+		_style_modal_btn(
+			_set_slot_btns[i],
+			Color("#1e625e") if is_sel else (Color("#5e574b") if bool(info["exists"]) else Color("#8a8274")),
+			Color("#ffe290") if is_sel else Color("#c9a85a")
+		)
+	if _set_quick_save_btn != null:
+		_set_quick_save_btn.text = "立即存档（档位 %d）" % GameState.active_save_slot
 
 func toggle_settings_modal() -> void:
 	if _settings_modal == null:

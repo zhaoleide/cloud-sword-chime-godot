@@ -19,10 +19,12 @@ var _capture_showcase_dir: String = ""
 var _capture_showcase_active: bool = false
 var _capture_combat_ux_dir: String = ""
 var _capture_combat_ux_active: bool = false
+var _capture_v5_dir: String = ""
+var _capture_v5_active: bool = false
 var _base_bgm_mood: String = "town"
 
 func _is_any_capture_active() -> bool:
-	return _capture_active or _capture_chapters_active or _capture_showcase_active or _capture_combat_ux_active
+	return _capture_active or _capture_chapters_active or _capture_showcase_active or _capture_combat_ux_active or _capture_v5_active
 
 func _ready() -> void:
 	_setup_environment()
@@ -32,7 +34,13 @@ func _ready() -> void:
 		combat_system.capture_mode = true
 	else:
 		if DisplayServer.get_name() != "headless":
-			GameState.load_game()
+			if not GameState.has_save_file(GameState.get_slot_path(GameState.active_save_slot)):
+				for s: int in range(1, GameState.MAX_SAVE_SLOTS + 1):
+					if GameState.has_save_file(GameState.get_slot_path(s)):
+						GameState.select_save_slot(s)
+						break
+			if GameState.has_save_file():
+				GameState.load_game()
 			orbit_camera.sensitivity_mult = GameState.camera_sensitivity
 			XianxiaAudio.set_bgm_muted(GameState.bgm_muted)
 			XianxiaAudio.set_sfx_muted(GameState.sfx_muted)
@@ -47,6 +55,8 @@ func _ready() -> void:
 		_run_capture_showcase_sequence()
 	elif _capture_combat_ux_active:
 		_run_capture_combat_ux_sequence()
+	elif _capture_v5_active:
+		_run_capture_v5_sequence()
 
 func _exit_tree() -> void:
 	if world_builder != null and not world_builder.is_inside_tree():
@@ -491,6 +501,10 @@ func _parse_capture_args() -> void:
 			_capture_combat_ux_dir = args[i + 1]
 			_capture_combat_ux_active = true
 			return
+		elif args[i] == "--capture-v5" and i + 1 < args.size():
+			_capture_v5_dir = args[i + 1]
+			_capture_v5_active = true
+			return
 
 func _wait_frames(count: int) -> void:
 	for _i: int in range(count):
@@ -691,5 +705,101 @@ func _run_capture_combat_ux_sequence() -> void:
 	hud._notice_panel.visible = false
 	await _save_shot(_capture_combat_ux_dir, "ux_04_settings_overlay.png", 6)
 	hud.close_settings_modal()
+
+	get_tree().quit(0)
+
+func _run_capture_v5_sequence() -> void:
+	DirAccess.make_dir_recursive_absolute(_capture_v5_dir)
+	await _wait_frames(8)
+
+	# Seed temporary saves in Slot 1 and Slot 2 (Slot 3 empty) for UI inspection
+	GameState.delete_save_slot(1)
+	GameState.delete_save_slot(2)
+	GameState.delete_save_slot(3)
+
+	GameState.select_save_slot(1)
+	GameState.reset_progress()
+	GameState.realm_index = 1
+	GameState.level = 8
+	GameState.unlocked_chapter = 3
+	GameState.cleared_chapters = ["terrace", "bamboo"]
+	GameState.recalculate_stats(true)
+	GameState.save_game()
+
+	GameState.select_save_slot(2)
+	GameState.reset_progress()
+	GameState.realm_index = 4
+	GameState.level = 32
+	GameState.unlocked_chapter = 7
+	GameState.cleared_chapters = ["terrace", "bamboo", "sword_tomb", "lava_hell", "blood_sea", "demon_abyss"]
+	GameState.recalculate_stats(true)
+	GameState.save_game()
+
+	GameState.select_save_slot(1)
+	GameState.load_game()
+
+	# 1. Title screen with 3 save slots
+	player.set_sword_flight(false)
+	player.global_position = Vector3(0.0, 0.15, 3.0)
+	player._visual_root.rotation.y = 0.0
+	orbit_camera.set_view_instant(0.18, -0.20, 11.5)
+	hud.show_title_overlay()
+	hud._notice_panel.visible = false
+	await _save_shot(_capture_v5_dir, "v5_01_title_3slots.png", 6)
+	hud.hide_title_overlay()
+
+	# 2. Chapter combat: elites + ranged projectile + ground_slam + hit-flash + crescent sword arc
+	enter_chapter(1, true)
+	combat_system.clear_combat_entities()
+	player.global_position = Vector3(0.0, 0.15, 10.0)
+	player._visual_root.rotation.y = 0.0
+	orbit_camera.set_view_instant(0.22, -0.24, 11.8)
+	var e_vamp: EnemyActor = combat_system.spawn_enemy("ink_wraith", Vector3(-4.2, 0.0, 3.2), 1.0, "vampiric")
+	var e_iron: EnemyActor = combat_system.spawn_enemy("thunder_guardian", Vector3(4.6, 0.0, 3.5), 1.0, "ironclad")
+	var e_frenz: EnemyActor = combat_system.spawn_enemy("spirit_wolf", Vector3(0.2, 0.0, 6.2), 1.0, "frenzied")
+	if e_vamp != null:
+		combat_system._spawn_enemy_projectile(e_vamp, e_vamp.global_position + Vector3(0.0, 1.25, 0.0), (player.global_position - e_vamp.global_position).normalized(), 4.5, 14, Color("#9c7eff"))
+	if e_iron != null:
+		combat_system._spawn_boss_telegraph(e_iron, "ground_slam", Vector3(e_iron.global_position.x, 0.0, e_iron.global_position.z), 3.8, 22, Color("#ff8a3d"))
+	if e_frenz != null:
+		e_frenz.take_damage(20, player.global_position, 0, true)
+	combat_system.handle_combo_attack(2, player.global_position + Vector3(0.0, 1.0, 0.0), Vector3(0.0, 0.0, -1.0))
+	if e_frenz != null and is_instance_valid(e_frenz) and e_frenz.alive:
+		e_frenz.flash_timer = 0.24
+		e_frenz._set_hit_flash(0.95, Color(1.0, 0.96, 0.85, 1.0))
+	combat_system.hit_combo = 7
+	combat_system.combo_changed.emit(7)
+	hud._notice_panel.visible = false
+	hud.refresh_hud()
+	await _save_shot(_capture_v5_dir, "v5_02_elites_ranged_hitflash.png", 1)
+
+	# 3. Sword flight wake ribbons over coastal pier/sea
+	enter_town()
+	player.set_sword_flight(true)
+	player.global_position = Vector3(38.0, 4.4, -4.0)
+	player._visual_root.rotation.y = -PI * 0.5
+	orbit_camera.set_view_instant(-1.42, -0.26, 11.4)
+	for step_i: int in range(6):
+		var back_pos: Vector3 = player.global_position + Vector3(-1.6 * float(step_i), 0.25, 0.0)
+		combat_system._on_flight_wake(back_pos, Vector3(1.0, 0.0, 0.0))
+	hud._notice_panel.visible = false
+	hud.refresh_hud()
+	await _save_shot(_capture_v5_dir, "v5_03_sword_flight_wake.png", 2)
+
+	# 4. Settings modal with 3 save slots
+	player.set_sword_flight(false)
+	player.global_position = Vector3(0.0, 0.15, 2.5)
+	player._visual_root.rotation.y = 0.0
+	orbit_camera.set_view_instant(0.0, -0.22, 8.6)
+	hud.toggle_settings_modal()
+	hud._notice_panel.visible = false
+	await _save_shot(_capture_v5_dir, "v5_04_settings_3slots.png", 6)
+	hud.close_settings_modal()
+
+	# Clean up temporary capture saves
+	GameState.delete_save_slot(1)
+	GameState.delete_save_slot(2)
+	GameState.delete_save_slot(3)
+	GameState.select_save_slot(1)
 
 	get_tree().quit(0)

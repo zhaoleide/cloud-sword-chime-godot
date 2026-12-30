@@ -6,6 +6,7 @@ signal skill_triggered(skill_idx: int, origin: Vector3, forward_dir: Vector3)
 signal treasure_triggered(origin: Vector3, forward_dir: Vector3)
 signal flight_changed(is_flying: bool)
 signal dodged(origin: Vector3, dir: Vector3)
+signal flight_wake_requested(pos: Vector3, dir: Vector3)
 
 const MOVE_SPEED: float = 9.2
 const FLIGHT_SPEED: float = 21.0
@@ -33,9 +34,12 @@ var _walk_time: float = 0.0
 var _slash_anim: float = 0.0
 var _skill_cds: Array[float] = [0.0, 0.0, 0.0]
 var _treasure_cd: float = 0.0
+var _hit_flash_timer: float = 0.0
+var _flight_trail_cd: float = 0.0
 
 var _visual_root: Node3D = null
 var _rig: Dictionary = {}
+var _shader_mats: Array[ShaderMaterial] = []
 var _is_custom_model: bool = false
 var _body_rest_y: float = 0.0
 
@@ -165,6 +169,39 @@ func _rebuild_visuals() -> void:
 		var fs: Node3D = _rig.get("fly_sword") as Node3D
 		if fs != null:
 			fs.visible = is_flying
+	_shader_mats.clear()
+	if _visual_root != null:
+		_collect_shader_mats(_visual_root, _rig.get("aura_ring") as Node)
+
+func _collect_shader_mats(node: Node, skip_subtree: Node = null) -> void:
+	if skip_subtree != null and node == skip_subtree:
+		return
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		if mi.material_override is ShaderMaterial:
+			var sm: ShaderMaterial = mi.material_override as ShaderMaterial
+			if sm.shader != null and sm.shader.resource_path.contains("npr_toon") and not _shader_mats.has(sm):
+				_shader_mats.append(sm)
+		if mi.mesh != null:
+			for s_idx: int in range(mi.mesh.get_surface_count()):
+				var surf_m: Material = mi.get_surface_override_material(s_idx)
+				if surf_m is ShaderMaterial:
+					var sm2: ShaderMaterial = surf_m as ShaderMaterial
+					if sm2.shader != null and sm2.shader.resource_path.contains("npr_toon") and not _shader_mats.has(sm2):
+						_shader_mats.append(sm2)
+	for child: Node in node.get_children():
+		_collect_shader_mats(child, skip_subtree)
+
+func _set_hit_flash(val: float, col: Color = Color("#ff7b6b")) -> void:
+	var clamped: float = clampf(val, 0.0, 1.0)
+	for sm: ShaderMaterial in _shader_mats:
+		if sm != null:
+			sm.set_shader_parameter("hit_flash", clamped)
+			sm.set_shader_parameter("hit_flash_color", col)
+
+func trigger_hit_flash() -> void:
+	_hit_flash_timer = 0.22
+	_set_hit_flash(1.0, Color("#ff7b6b"))
 
 func _on_realm_ascended(_name: String, _idx: int) -> void:
 	_rebuild_visuals()
@@ -285,6 +322,9 @@ func _physics_process(delta: float) -> void:
 	_combo_reset_timer = maxf(0.0, _combo_reset_timer - delta)
 	_slash_anim = maxf(0.0, _slash_anim - delta)
 	_treasure_cd = maxf(0.0, _treasure_cd - delta)
+	if _hit_flash_timer > 0.0:
+		_hit_flash_timer = maxf(0.0, _hit_flash_timer - delta)
+		_set_hit_flash(clampf(_hit_flash_timer / 0.22, 0.0, 1.0), Color("#ff7b6b"))
 	if _combo_reset_timer <= 0.0:
 		combo_step = 0
 	for i: int in range(_skill_cds.size()):
@@ -332,7 +372,14 @@ func _physics_process(delta: float) -> void:
 			position.y = 1.25
 		if position.y > 42.0:
 			position.y = 42.0
+		var fly_hspd: float = Vector2(velocity.x, velocity.z).length()
+		if fly_hspd > 3.0:
+			_flight_trail_cd -= delta
+			if _flight_trail_cd <= 0.0:
+				_flight_trail_cd = 0.065
+				flight_wake_requested.emit(global_position + Vector3(0.0, 0.25, 0.0), get_forward_dir())
 	else:
+		_flight_trail_cd = 0.0
 		if is_on_floor():
 			_jumps_left = 2
 		else:
@@ -390,10 +437,6 @@ func _animate_rig(delta: float, horiz_speed: float) -> void:
 		if body != null:
 			body.position.y = _body_rest_y + sin(_walk_time) * 0.06
 			body.rotation.x = deg_to_rad(minf(18.0, horiz_speed * 0.9))
-		if l_leg != null:
-			l_leg.rotation.x = deg_to_rad(14.0)
-		if r_leg != null:
-			r_leg.rotation.x = deg_to_rad(-10.0)
 	else:
 		var moving: bool = horiz_speed > 0.6
 		_walk_time += delta * (10.5 if moving else 2.2)
@@ -407,6 +450,20 @@ func _animate_rig(delta: float, horiz_speed: float) -> void:
 			r_leg.rotation.x = -swing
 		if l_arm != null:
 			l_arm.rotation.x = -swing * 0.65
+
+	if is_flying:
+		if l_leg != null:
+			l_leg.rotation.x = deg_to_rad(14.0)
+		if r_leg != null:
+			r_leg.rotation.x = deg_to_rad(-10.0)
+
+	if body != null:
+		if _slash_anim > 0.0:
+			var t_s: float = clampf(_slash_anim / 0.24, 0.0, 1.0)
+			var twist: float = -0.38 * sin(t_s * PI) if combo_step == 0 else (0.42 * sin(t_s * PI) if combo_step == 1 else (1.0 - t_s) * TAU * 0.5)
+			body.rotation.y = twist
+		else:
+			body.rotation.y = lerp_angle(body.rotation.y, 0.0, 1.0 - exp(-12.0 * delta))
 
 	if hair_tail != null:
 		var wind: float = clampf(horiz_speed * 0.045, 0.0, 0.42)

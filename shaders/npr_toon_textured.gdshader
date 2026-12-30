@@ -17,6 +17,8 @@ uniform float rim_power : hint_range(1.0, 8.0) = 3.2;
 uniform float specular_strength : hint_range(0.0, 1.5) = 0.22;
 uniform float metallic_val : hint_range(0.0, 1.0) = 0.0;
 uniform float roughness_val : hint_range(0.05, 1.0) = 0.72;
+uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
+uniform vec4 hit_flash_color : source_color = vec4(1.0, 0.96, 0.85, 1.0);
 
 void fragment() {
 	vec3 col = albedo_color.rgb;
@@ -31,6 +33,8 @@ void fragment() {
 			emi = emission_color.rgb * emission_strength;
 		}
 	}
+	col = mix(col, hit_flash_color.rgb, hit_flash * 0.72);
+	emi += hit_flash_color.rgb * (hit_flash * 1.35);
 	ALBEDO = col;
 	METALLIC = metallic_val;
 	ROUGHNESS = roughness_val;
