@@ -3,12 +3,19 @@ extends Node3D
 
 signal damage_dealt(world_pos: Vector3, amount: int, is_crit: bool)
 signal boss_state_changed(active: bool, boss_name: String, hp: int, max_hp: int)
+signal boss_poise_changed(cur_poise: int, max_poise: int, staggered: bool)
 signal chapter_progress_changed(kills: int, required: int, boss_active: bool)
+signal combo_changed(combo: int)
+signal callout_triggered(world_pos: Vector3, text: String, color: Color)
+signal lock_target_changed(target: Node3D)
+signal boss_bgm_changed(active: bool)
 
 var player: PlayerController = null
 var orbit_camera: OrbitCamera = null
 var enemies: Array[EnemyActor] = []
 var active_boss: EnemyActor = null
+var locked_enemy: EnemyActor = null
+var capture_mode: bool = false
 
 var current_mode: String = "town"
 var active_chapter_num: int = 1
@@ -26,9 +33,16 @@ var current_enemy_level: int = 1
 var enemy_pool: Array[String] = ["ink_wraith", "spirit_wolf", "thunder_guardian"]
 var chapter_boss_kind: String = "primordial_dragon"
 
+var hit_combo: int = 0
+var _hit_combo_timer: float = 0.0
+var _hitstop_timer: float = 0.0
+var _perfect_dodge_cd: float = 0.0
+
 var _vfx_list: Array[Dictionary] = []
 var _loot_beams: Array[Dictionary] = []
 var _telegraphs: Array[Dictionary] = []
+var _boss_projectiles: Array[Dictionary] = []
+var _lock_reticle: MeshInstance3D = null
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 var _damage_buff_timer: float = 0.0
@@ -43,7 +57,71 @@ func _ready() -> void:
 	_rng.randomize()
 	spawn_trial_wave()
 
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+	_hitstop_timer = 0.0
+
+func _trigger_hitstop(dur: float) -> void:
+	if capture_mode or DisplayServer.get_name() == "headless":
+		return
+	_hitstop_timer = maxf(_hitstop_timer, dur)
+	Engine.time_scale = 0.08
+
+func clear_lock_on() -> void:
+	locked_enemy = null
+	if _lock_reticle != null and is_instance_valid(_lock_reticle):
+		_lock_reticle.queue_free()
+	_lock_reticle = null
+	if player != null:
+		player.lock_target = null
+	if orbit_camera != null:
+		orbit_camera.lock_target = null
+	lock_target_changed.emit(null)
+
+func toggle_lock_on() -> EnemyActor:
+	if locked_enemy != null and is_instance_valid(locked_enemy) and locked_enemy.alive:
+		clear_lock_on()
+		return null
+	if player == null:
+		return null
+	var p_pos: Vector3 = player.global_position
+	var chosen: EnemyActor = null
+	if active_boss != null and is_instance_valid(active_boss) and active_boss.alive:
+		if active_boss.global_position.distance_to(p_pos) <= 36.0:
+			chosen = active_boss
+	if chosen == null:
+		var best_dist: float = 36.0
+		for e: EnemyActor in enemies:
+			if is_instance_valid(e) and e.alive:
+				var d: float = e.global_position.distance_to(p_pos)
+				if d < best_dist:
+					best_dist = d
+					chosen = e
+	if chosen == null:
+		clear_lock_on()
+		return null
+	locked_enemy = chosen
+	if _lock_reticle != null and is_instance_valid(_lock_reticle):
+		_lock_reticle.queue_free()
+	_lock_reticle = MeshInstance3D.new()
+	var tm: TorusMesh = TorusMesh.new()
+	tm.inner_radius = 2.4 if chosen.is_boss else 1.15
+	tm.outer_radius = 2.75 if chosen.is_boss else 1.38
+	_lock_reticle.mesh = tm
+	_lock_reticle.material_override = NprRigFactory.make_toon_mat(Color("#5ef2e1"), 0, 1.0, false, Color("#d4fff8"), 1.0, Color("#49e6d5"), 2.4)
+	_lock_reticle.position = Vector3(chosen.global_position.x, 0.25, chosen.global_position.z)
+	add_child(_lock_reticle)
+	player.lock_target = chosen
+	if orbit_camera != null:
+		orbit_camera.lock_target = chosen
+	lock_target_changed.emit(chosen)
+	GameState.notice_requested.emit("锁定目标 · 「%s」" % chosen.display_name)
+	return chosen
+
 func clear_combat_entities() -> void:
+	Engine.time_scale = 1.0
+	_hitstop_timer = 0.0
+	clear_lock_on()
 	for e: EnemyActor in enemies:
 		if is_instance_valid(e):
 			e.queue_free()
@@ -64,12 +142,23 @@ func clear_combat_entities() -> void:
 		if tn != null and is_instance_valid(tn):
 			tn.queue_free()
 	_telegraphs.clear()
+	for bp: Dictionary in _boss_projectiles:
+		var bn: Node3D = bp.get("node") as Node3D
+		if bn != null and is_instance_valid(bn):
+			bn.queue_free()
+	_boss_projectiles.clear()
 	_damage_buff_timer = 0.0
 	_damage_buff_mult = 1.0
 	_invuln_timer = 0.0
 	_speed_buff_timer = 0.0
 	_cd_buff_timer = 0.0
+	_perfect_dodge_cd = 0.0
+	hit_combo = 0
+	_hit_combo_timer = 0.0
+	combo_changed.emit(0)
 	boss_state_changed.emit(false, "", 0, 1)
+	boss_poise_changed.emit(0, 1, false)
+	boss_bgm_changed.emit(false)
 
 func configure_for_town() -> void:
 	clear_combat_entities()
@@ -174,11 +263,14 @@ func spawn_enemy(kind: String, pos: Vector3, level_scale: float = -1.0) -> Enemy
 	if e.is_boss:
 		e.telegraph_attack_requested.connect(_spawn_boss_telegraph)
 		e.phase_changed.connect(_on_boss_phase_changed)
+		e.poise_changed.connect(_on_boss_poise_changed)
 	add_child(e)
 	enemies.append(e)
 	if e.is_boss:
 		active_boss = e
 		boss_state_changed.emit(true, e.display_name, e.hp, e.max_hp)
+		boss_poise_changed.emit(e.poise, e.max_poise, false)
+		boss_bgm_changed.emit(true)
 	return e
 
 func summon_boss(forced_kind: String = "") -> EnemyActor:
@@ -207,53 +299,201 @@ func summon_boss(forced_kind: String = "") -> EnemyActor:
 	var boss: EnemyActor = spawn_enemy(b_kind, b_pos, b_scale)
 	GameState.notice_requested.emit("首领降临 · 「%s」现身祭坛！" % boss.display_name)
 	if DisplayServer.get_name() != "headless":
-		XianxiaAudio.play_thunder()
+		XianxiaAudio.play_boss_roar()
 	if orbit_camera != null:
 		orbit_camera.add_shake(0.35, 0.35)
 	if current_mode == "chapter":
 		chapter_progress_changed.emit(chapter_kills, kills_required_for_boss, true)
 	return boss
 
+func _spawn_ring_vfx(pos: Vector3, inner_r: float, outer_r: float, color: Color, life: float = 0.55, grow: float = 9.0, rise: float = 0.35) -> void:
+	var ring: MeshInstance3D = MeshInstance3D.new()
+	var tm: TorusMesh = TorusMesh.new()
+	tm.inner_radius = inner_r
+	tm.outer_radius = outer_r
+	ring.mesh = tm
+	ring.position = Vector3(pos.x, maxf(0.22, pos.y), pos.z)
+	ring.material_override = NprRigFactory.make_toon_mat(color, 0, 1.0, false, Color.WHITE, 1.0, color, 2.4)
+	add_child(ring)
+	_vfx_list.append({"node": ring, "life": life, "max_life": life, "grow": grow, "rise": rise})
+
 func _on_boss_phase_changed(boss: EnemyActor, _new_phase: int) -> void:
 	if orbit_camera != null:
 		orbit_camera.add_shake(0.42, 0.45)
-	var ring: MeshInstance3D = MeshInstance3D.new()
-	var tm: TorusMesh = TorusMesh.new()
-	tm.inner_radius = 2.6
-	tm.outer_radius = 3.6
-	ring.mesh = tm
-	ring.position = Vector3(boss.global_position.x, 0.35, boss.global_position.z)
-	ring.material_override = NprRigFactory.make_toon_mat(boss.accent_color, 0, 1.0, false, Color.WHITE, 1.0, boss.accent_color, 2.5)
-	add_child(ring)
-	_vfx_list.append({"node": ring, "life": 0.65, "max_life": 0.65, "grow": 11.0, "rise": 0.4})
+	_spawn_ring_vfx(Vector3(boss.global_position.x, 0.35, boss.global_position.z), 2.6, 3.6, boss.accent_color, 0.65, 11.0, 0.4)
+	callout_triggered.emit(boss.global_position + Vector3(0.0, 3.8, 0.0), "二阶段狂暴!", boss.accent_color)
 
-func _spawn_boss_telegraph(_boss: EnemyActor, pattern: String, target_pos: Vector3, radius: float, damage: int, color: Color) -> void:
-	var warn: MeshInstance3D = MeshInstance3D.new()
+func _on_boss_poise_changed(boss: EnemyActor, cur_poise: int, m_poise: int, staggered: bool) -> void:
+	boss_poise_changed.emit(cur_poise, m_poise, staggered)
+	if staggered and is_instance_valid(boss):
+		callout_triggered.emit(boss.global_position + Vector3(0.0, 3.6, 0.0), "破防!", Color("#5ef2e1"))
+		_spawn_ring_vfx(Vector3(boss.global_position.x, 0.45, boss.global_position.z), 2.2, 3.1, Color("#ffd859"), 0.72, 10.5, 0.6)
+		if DisplayServer.get_name() != "headless":
+			XianxiaAudio.play_poise_break()
+		_trigger_hitstop(0.065)
+		if orbit_camera != null:
+			orbit_camera.add_shake(0.36, 0.32)
+
+func _on_player_dodged(origin: Vector3, dir: Vector3) -> void:
+	var ghost: MeshInstance3D = NprRigFactory.add_sphere(
+		self,
+		0.55,
+		origin,
+		NprRigFactory.make_toon_mat(Color("#5ef2e1"), 0, 1.0, false, Color("#d4fff8"), 1.0, Color("#49e6d5"), 2.0),
+		Vector3(0.85, 1.65, 0.85)
+	)
+	_vfx_list.append({"node": ghost, "life": 0.24, "max_life": 0.24, "vel": -dir * 2.5, "grow": 0.8, "rise": 0.3})
+	_spawn_ring_vfx(Vector3(origin.x, 0.22, origin.z), 0.7, 0.95, Color("#6cf5e6"), 0.26, 4.5, 0.15)
+
+func _spawn_boss_projectile(pos: Vector3, dir: Vector3, speed: float, dmg: int, color: Color, life: float = 3.2) -> void:
+	var orb_root: Node3D = Node3D.new()
+	orb_root.position = Vector3(pos.x, 1.15, pos.z)
+	var core: MeshInstance3D = NprRigFactory.add_sphere(
+		orb_root,
+		0.48,
+		Vector3.ZERO,
+		NprRigFactory.make_toon_mat(color.darkened(0.08), 0, 1.0, false, Color("#ffe8a3"), 0.85, color, 1.45)
+	)
+	var halo: MeshInstance3D = MeshInstance3D.new()
 	var tm: TorusMesh = TorusMesh.new()
-	tm.inner_radius = maxf(0.4, radius - 0.55)
-	tm.outer_radius = radius
-	warn.mesh = tm
-	warn.position = Vector3(target_pos.x, 0.16, target_pos.z)
-	warn.material_override = NprRigFactory.make_toon_mat(color, 0, 1.0, false, Color.WHITE, 1.0, color, 2.1)
-	add_child(warn)
-	_telegraphs.append({
-		"node": warn,
-		"pos": Vector3(target_pos.x, 0.0, target_pos.z),
-		"radius": radius,
-		"damage": damage,
-		"timer": 0.85,
+	tm.inner_radius = 0.58
+	tm.outer_radius = 0.72
+	halo.mesh = tm
+	halo.material_override = NprRigFactory.make_toon_mat(Color("#ffcf66"), 0, 1.0, false, Color.WHITE, 0.9, Color("#ffae33"), 1.25)
+	halo.rotation.x = PI * 0.5
+	orb_root.add_child(halo)
+	add_child(orb_root)
+	var hdir: Vector3 = Vector3(dir.x, 0.0, dir.z)
+	if hdir.length_squared() < 0.001:
+		hdir = Vector3(0.0, 0.0, 1.0)
+	hdir = hdir.normalized()
+	_boss_projectiles.append({
+		"node": orb_root,
+		"core": core,
+		"dir": hdir,
+		"speed": speed,
+		"damage": dmg,
+		"life": life,
 		"color": color,
-		"pattern": pattern,
 	})
+
+func _spawn_boss_telegraph(boss: EnemyActor, pattern: String, target_pos: Vector3, radius: float, damage: int, color: Color) -> void:
+	var phase2: bool = (boss != null and is_instance_valid(boss) and boss.boss_phase >= 2)
+	var origin: Vector3 = boss.global_position if (boss != null and is_instance_valid(boss)) else target_pos
+	var to_t: Vector3 = Vector3(target_pos.x - origin.x, 0.0, target_pos.z - origin.z)
+	var fwd: Vector3 = to_t.normalized() if to_t.length_squared() > 0.04 else Vector3(0.0, 0.0, -1.0)
+
+	match pattern:
+		"sky_pillars":
+			var count: int = 5 if phase2 else 3
+			for i: int in range(count):
+				var p_pos: Vector3 = Vector3(target_pos.x, 0.0, target_pos.z)
+				if i > 0:
+					var ang: float = float(i - 1) * TAU / float(maxi(1, count - 1)) + _rng.randf_range(-0.25, 0.25)
+					var off_r: float = _rng.randf_range(4.6, 6.8)
+					p_pos += Vector3(cos(ang) * off_r, 0.0, sin(ang) * off_r)
+				var warn: MeshInstance3D = MeshInstance3D.new()
+				var tm: TorusMesh = TorusMesh.new()
+				tm.inner_radius = maxf(0.4, radius * 0.72)
+				tm.outer_radius = radius
+				warn.mesh = tm
+				warn.position = Vector3(p_pos.x, 0.16, p_pos.z)
+				warn.material_override = NprRigFactory.make_toon_mat(color, 0, 1.0, false, Color.WHITE, 1.0, color, 2.2)
+				add_child(warn)
+				_telegraphs.append({
+					"node": warn,
+					"pos": p_pos,
+					"radius": radius,
+					"damage": damage,
+					"timer": 0.74 + float(i) * 0.16,
+					"color": color,
+					"pattern": pattern,
+				})
+		"line_barrage":
+			var lane_len: float = 16.0
+			var lane: MeshInstance3D = NprRigFactory.add_box(
+				self,
+				Vector3(3.4, 0.14, lane_len),
+				Vector3(origin.x, 0.14, origin.z) + fwd * (lane_len * 0.5),
+				NprRigFactory.make_toon_mat(color, 0, 1.0, false, Color.WHITE, 1.0, color, 2.1)
+			)
+			lane.rotation.y = atan2(-fwd.x, -fwd.z)
+			_telegraphs.append({
+				"node": lane,
+				"pos": Vector3(origin.x, 0.0, origin.z) + fwd * 1.8,
+				"dir": fwd,
+				"radius": 2.6,
+				"damage": damage,
+				"timer": 0.65,
+				"color": color,
+				"pattern": pattern,
+				"proj_count": 5 if phase2 else 3,
+			})
+		"charge_cleave":
+			var c_len: float = 12.5
+			var c_lane: MeshInstance3D = NprRigFactory.add_box(
+				self,
+				Vector3(4.2, 0.16, c_len),
+				Vector3(origin.x, 0.15, origin.z) + fwd * (c_len * 0.5),
+				NprRigFactory.make_toon_mat(color, 0, 1.0, false, Color("#ffdf88"), 1.0, color, 2.5)
+			)
+			c_lane.rotation.y = atan2(-fwd.x, -fwd.z)
+			if boss != null and is_instance_valid(boss) and not boss.is_staggered():
+				boss.start_charge_dash(fwd, 26.0, 0.42)
+			_telegraphs.append({
+				"node": c_lane,
+				"pos": Vector3(origin.x, 0.0, origin.z) + fwd * 10.2,
+				"origin": Vector3(origin.x, 0.0, origin.z),
+				"dir": fwd,
+				"radius": maxf(4.8, radius),
+				"damage": int(round(float(damage) * 1.15)),
+				"timer": 0.50,
+				"color": color,
+				"pattern": pattern,
+			})
+		_:
+			# nova_ring: dual concentric rings + radial projectiles on detonation
+			var warn_outer: MeshInstance3D = MeshInstance3D.new()
+			var tmo: TorusMesh = TorusMesh.new()
+			tmo.inner_radius = maxf(0.5, radius - 0.55)
+			tmo.outer_radius = radius
+			warn_outer.mesh = tmo
+			warn_outer.position = Vector3(target_pos.x, 0.16, target_pos.z)
+			warn_outer.material_override = NprRigFactory.make_toon_mat(color, 0, 1.0, false, Color.WHITE, 1.0, color, 2.2)
+			add_child(warn_outer)
+
+			var warn_inner: MeshInstance3D = MeshInstance3D.new()
+			var tmi: TorusMesh = TorusMesh.new()
+			tmi.inner_radius = maxf(0.3, radius * 0.46 - 0.35)
+			tmi.outer_radius = radius * 0.46
+			warn_inner.mesh = tmi
+			warn_inner.position = Vector3(0.0, 0.02, 0.0)
+			warn_inner.material_override = warn_outer.material_override
+			warn_outer.add_child(warn_inner)
+
+			_telegraphs.append({
+				"node": warn_outer,
+				"pos": Vector3(target_pos.x, 0.0, target_pos.z),
+				"radius": radius,
+				"damage": damage,
+				"timer": 0.85,
+				"color": color,
+				"pattern": "nova_ring",
+				"proj_count": 12 if phase2 else 8,
+			})
 
 func _on_enemy_died(e: EnemyActor) -> void:
 	enemies.erase(e)
+	if locked_enemy == e:
+		clear_lock_on()
 	var drop_pos: Vector3 = e.global_position
 	var was_boss: bool = e.is_boss
 	var b_name: String = e.display_name
 	if was_boss:
 		active_boss = null
 		boss_state_changed.emit(false, "", 0, 1)
+		boss_poise_changed.emit(0, 1, false)
+		boss_bgm_changed.emit(false)
 	GameState.record_kill(was_boss, b_name, current_enemy_level)
 	_spawn_loot_beam(drop_pos, "divine" if was_boss else ("spirit" if _rng.randf() < 0.4 else "fine"))
 
@@ -293,6 +533,7 @@ func bind_player(p: PlayerController, cam: OrbitCamera) -> void:
 	player.attack_triggered.connect(handle_combo_attack)
 	player.skill_triggered.connect(handle_skill)
 	player.treasure_triggered.connect(handle_treasure_skill)
+	player.dodged.connect(_on_player_dodged)
 
 func _check_breakable_props(center: Vector3, radius: float) -> void:
 	if stage_builder == null:
@@ -322,9 +563,10 @@ func handle_combo_attack(combo_step: int, origin: Vector3, forward_dir: Vector3)
 	_vfx_list.append({"node": slash_mi, "life": 0.24, "max_life": 0.24, "grow": 2.4, "rise": 0.2})
 
 	var dmg_mult: float = (1.0 + float(combo_step) * 0.22) * (1.0 + GameState.get_school_bonus("sword"))
+	var poise_dmg: int = 42 if combo_step == 2 else 18
 	var hit_center: Vector3 = origin + forward_dir * 2.8
 	_check_breakable_props(hit_center, 4.8)
-	return _apply_aoe_damage(hit_center, 4.8, dmg_mult)
+	return _apply_aoe_damage(hit_center, 4.8, dmg_mult, poise_dmg)
 
 func handle_skill(skill_idx: int, origin: Vector3, forward_dir: Vector3) -> int:
 	var total_dmg: int = 0
@@ -347,7 +589,7 @@ func handle_skill(skill_idx: int, origin: Vector3, forward_dir: Vector3) -> int:
 			_vfx_list.append({"node": sw, "life": 0.65, "max_life": 0.65, "vel": dir * 24.0, "grow": 0.0, "rise": 0.0})
 		var c1: Vector3 = origin + forward_dir * 6.5
 		_check_breakable_props(c1, 8.8)
-		total_dmg += _apply_aoe_damage(c1, 8.8, 1.75 * (1.0 + GameState.get_school_bonus("sword")))
+		total_dmg += _apply_aoe_damage(c1, 8.8, 1.75 * (1.0 + GameState.get_school_bonus("sword")), 48)
 	elif skill_idx == 2:
 		GameState.notice_requested.emit("仙术 · 业火红莲！")
 		if DisplayServer.get_name() != "headless":
@@ -366,7 +608,7 @@ func handle_skill(skill_idx: int, origin: Vector3, forward_dir: Vector3) -> int:
 			var petal: MeshInstance3D = NprRigFactory.add_sphere(self, 0.65, origin + Vector3(cos(ang) * 2.2, 0.2, sin(ang) * 2.2), lotus.material_override, Vector3(1.2, 2.1, 0.7))
 			_vfx_list.append({"node": petal, "life": 0.55, "max_life": 0.55, "vel": Vector3(cos(ang) * 8.0, 2.0, sin(ang) * 8.0), "grow": 0.6, "rise": 0.0})
 		_check_breakable_props(origin, 9.5)
-		total_dmg += _apply_aoe_damage(origin, 9.5, 2.05 * (1.0 + GameState.get_school_bonus("fire")))
+		total_dmg += _apply_aoe_damage(origin, 9.5, 2.05 * (1.0 + GameState.get_school_bonus("fire")), 58)
 	elif skill_idx == 3:
 		GameState.notice_requested.emit("仙术 · 九天引雷诀！")
 		if DisplayServer.get_name() != "headless":
@@ -383,7 +625,7 @@ func handle_skill(skill_idx: int, origin: Vector3, forward_dir: Vector3) -> int:
 			_vfx_list.append({"node": p2, "life": 0.42, "max_life": 0.42, "grow": 0.8, "rise": 0.0})
 		var c3: Vector3 = origin + forward_dir * 4.5
 		_check_breakable_props(c3, 13.5)
-		total_dmg += _apply_aoe_damage(c3, 13.5, 2.55 * (1.0 + GameState.get_school_bonus("thunder")))
+		total_dmg += _apply_aoe_damage(c3, 13.5, 2.55 * (1.0 + GameState.get_school_bonus("thunder")), 72)
 	if orbit_camera != null:
 		orbit_camera.add_shake(0.26, 0.24)
 	return total_dmg
@@ -421,7 +663,7 @@ func handle_treasure_skill(origin: Vector3, _forward_dir: Vector3) -> int:
 				add_child(sw)
 				_vfx_list.append({"node": sw, "life": 0.55, "max_life": 0.55, "vel": Vector3(0.0, -9.0, 0.0), "grow": 0.0, "rise": 0.0})
 			GameState.spirit = minf(GameState.max_spirit, GameState.spirit + GameState.max_spirit * 0.35)
-			total_dmg = _apply_aoe_damage(origin, 14.0, 2.9 * star_mult)
+			total_dmg = _apply_aoe_damage(origin, 14.0, 2.9 * star_mult, 95)
 		"devour_gourd":
 			for e: EnemyActor in enemies.duplicate():
 				if is_instance_valid(e) and e.alive and e.global_position.distance_to(origin) < 22.0:
@@ -433,25 +675,25 @@ func handle_treasure_skill(origin: Vector3, _forward_dir: Vector3) -> int:
 					GameState.add_spirit_stones(45)
 					ln.queue_free()
 				_loot_beams.erase(lb)
-			total_dmg = _apply_aoe_damage(origin, 15.0, 2.8 * star_mult)
+			total_dmg = _apply_aoe_damage(origin, 15.0, 2.8 * star_mult, 95)
 		"heaven_seal":
 			var seal: MeshInstance3D = NprRigFactory.add_box(self, Vector3(4.2, 3.6, 4.2), origin + Vector3(0.0, 8.5, 0.0), ring_mat)
 			_vfx_list.append({"node": seal, "life": 0.45, "max_life": 0.45, "vel": Vector3(0.0, -18.0, 0.0), "grow": 0.5, "rise": 0.0})
 			for e: EnemyActor in enemies.duplicate():
 				if is_instance_valid(e) and e.alive and e.global_position.distance_to(origin) < 16.0:
 					e.apply_slow(3.5, 0.35)
-			total_dmg = _apply_aoe_damage(origin, 16.0, 3.6 * star_mult)
+			total_dmg = _apply_aoe_damage(origin, 16.0, 3.6 * star_mult, 110)
 		"asura_banner":
 			_damage_buff_timer = 6.0
 			_damage_buff_mult = 1.38
 			GameState.hp = mini(GameState.max_hp, GameState.hp + int(GameState.max_hp * 0.25))
-			total_dmg = _apply_aoe_damage(origin, 14.0, 2.6 * star_mult)
+			total_dmg = _apply_aoe_damage(origin, 14.0, 2.6 * star_mult, 95)
 		"thunder_drum":
 			for i: int in range(8):
 				var ang: float = float(i) * TAU / 8.0
 				var bolt: MeshInstance3D = NprRigFactory.add_cyl(self, 0.32, 0.58, 22.0, origin + Vector3(cos(ang) * 5.5, 11.0, sin(ang) * 5.5), ring_mat, 8)
 				_vfx_list.append({"node": bolt, "life": 0.48, "max_life": 0.48, "grow": 0.8, "rise": 0.0})
-			total_dmg = _apply_aoe_damage(origin, 18.0, 3.4 * star_mult)
+			total_dmg = _apply_aoe_damage(origin, 18.0, 3.4 * star_mult, 105)
 		"frost_mirror":
 			_invuln_timer = 2.2
 			for tg: Dictionary in _telegraphs:
@@ -459,25 +701,30 @@ func handle_treasure_skill(origin: Vector3, _forward_dir: Vector3) -> int:
 				if tn != null and is_instance_valid(tn):
 					tn.queue_free()
 			_telegraphs.clear()
+			for bp: Dictionary in _boss_projectiles:
+				var bn: Node3D = bp.get("node") as Node3D
+				if bn != null and is_instance_valid(bn):
+					bn.queue_free()
+			_boss_projectiles.clear()
 			for e: EnemyActor in enemies.duplicate():
 				if is_instance_valid(e) and e.alive and e.global_position.distance_to(origin) < 18.0:
 					e.apply_slow(4.0, 0.0)
-			total_dmg = _apply_aoe_damage(origin, 16.0, 2.7 * star_mult)
+			total_dmg = _apply_aoe_damage(origin, 16.0, 2.7 * star_mult, 95)
 		"jade_lotus_seat":
 			GameState.hp = mini(GameState.max_hp, GameState.hp + int(GameState.max_hp * 0.45))
 			GameState.spirit = GameState.max_spirit
-			total_dmg = _apply_aoe_damage(origin, 16.0, 2.8 * star_mult)
+			total_dmg = _apply_aoe_damage(origin, 16.0, 2.8 * star_mult, 95)
 		"donghuang_bell":
 			_invuln_timer = 3.2
 			var bell: MeshInstance3D = NprRigFactory.add_cyl(self, 1.4, 2.2, 3.4, origin + Vector3(0.0, 2.5, 0.0), ring_mat, 14)
 			_vfx_list.append({"node": bell, "life": 0.65, "max_life": 0.65, "grow": 4.2, "rise": 0.6})
-			total_dmg = _apply_aoe_damage(origin, 18.0, 3.5 * star_mult)
+			total_dmg = _apply_aoe_damage(origin, 18.0, 3.5 * star_mult, 105)
 		"zhuxian_scroll":
 			for i: int in range(4):
 				var ang: float = float(i) * TAU / 4.0 + 0.78
 				var col_vfx: MeshInstance3D = NprRigFactory.add_cyl(self, 0.45, 0.85, 24.0, origin + Vector3(cos(ang) * 7.0, 12.0, sin(ang) * 7.0), ring_mat, 8)
 				_vfx_list.append({"node": col_vfx, "life": 0.65, "max_life": 0.65, "grow": 1.6, "rise": 0.0})
-			total_dmg = _apply_aoe_damage(origin, 22.0, 4.2 * star_mult)
+			total_dmg = _apply_aoe_damage(origin, 22.0, 4.2 * star_mult, 115)
 		_:
 			# hongmeng_pagoda
 			_damage_buff_timer = 6.0
@@ -488,7 +735,7 @@ func handle_treasure_skill(origin: Vector3, _forward_dir: Vector3) -> int:
 				var ang: float = float(i) * TAU / 9.0
 				var pillar: MeshInstance3D = NprRigFactory.add_cyl(self, 0.35, 0.72, 24.0, origin + Vector3(cos(ang) * 8.0, 12.0, sin(ang) * 8.0), ring_mat, 8)
 				_vfx_list.append({"node": pillar, "life": 0.60, "max_life": 0.60, "grow": 1.2, "rise": 0.0})
-			total_dmg = _apply_aoe_damage(origin, 24.0, 4.8 * star_mult)
+			total_dmg = _apply_aoe_damage(origin, 24.0, 4.8 * star_mult, 125)
 
 	_check_breakable_props(origin, 16.0)
 	if orbit_camera != null:
@@ -496,21 +743,67 @@ func handle_treasure_skill(origin: Vector3, _forward_dir: Vector3) -> int:
 	GameState.stats_changed.emit()
 	return total_dmg
 
-func _apply_aoe_damage(center: Vector3, radius: float, mult: float) -> int:
+func _spawn_impact_sparks(pos: Vector3, from_pos: Vector3, is_crit: bool) -> void:
+	var out_dir: Vector3 = pos - from_pos
+	out_dir.y = 0.0
+	if out_dir.length_squared() < 0.01:
+		out_dir = Vector3(0.0, 0.0, 1.0)
+	else:
+		out_dir = out_dir.normalized()
+	var spark_col: Color = Color("#ffe066") if is_crit else Color("#7efcf0")
+	var spark_mat: ShaderMaterial = NprRigFactory.make_toon_mat(spark_col, 0, 1.0, false, Color.WHITE, 1.0, spark_col, 2.5)
+	for i: int in range(3):
+		var spread: float = (float(i) - 1.0) * 0.58 + _rng.randf_range(-0.18, 0.18)
+		var d: Vector3 = out_dir.rotated(Vector3.UP, spread)
+		var spd: float = _rng.randf_range(7.0, 12.0)
+		var spark: MeshInstance3D = NprRigFactory.add_sphere(self, 0.18 if is_crit else 0.14, pos + Vector3(0.0, 1.3, 0.0), spark_mat, Vector3(0.7, 0.7, 2.2))
+		spark.rotation.y = atan2(-d.x, -d.z)
+		_vfx_list.append({"node": spark, "life": 0.22, "max_life": 0.22, "vel": d * spd + Vector3(0.0, _rng.randf_range(1.2, 3.2), 0.0), "grow": 0.0, "rise": 0.0})
+
+func _apply_aoe_damage(center: Vector3, radius: float, mult: float, poise_dmg: int = 12) -> int:
 	var total: int = 0
+	var hit_any: bool = false
+	var any_crit: bool = false
 	var buff_m: float = _damage_buff_mult if _damage_buff_timer > 0.0 else 1.0
 	for e: EnemyActor in enemies.duplicate():
 		if not is_instance_valid(e) or not e.alive:
 			continue
 		if e.global_position.distance_to(center) <= radius + (2.4 if e.is_boss else 0.8):
+			hit_any = true
 			var is_crit: bool = _rng.randf() < GameState.crit_rate
+			if is_crit:
+				any_crit = true
 			var raw: float = float(GameState.attack_power) * mult * buff_m * (1.75 if is_crit else 1.0)
-			var dealt: int = e.take_damage(int(raw), center)
+			var dealt: int = e.take_damage(int(raw), center, poise_dmg)
 			total += dealt
+			hit_combo += 1
+			_hit_combo_timer = 3.8
+			combo_changed.emit(hit_combo)
+			_spawn_impact_sparks(e.global_position, center, is_crit)
 			damage_dealt.emit(e.global_position + Vector3(0.0, 2.4, 0.0), dealt, is_crit)
 			if e.is_boss and e.alive:
 				boss_state_changed.emit(true, e.display_name, e.hp, e.max_hp)
+	if hit_any:
+		if DisplayServer.get_name() != "headless":
+			XianxiaAudio.play_hit(any_crit)
+		if any_crit or poise_dmg >= 42:
+			_trigger_hitstop(0.038)
 	return total
+
+func _trigger_perfect_dodge() -> void:
+	if player == null or _perfect_dodge_cd > 0.0:
+		return
+	_perfect_dodge_cd = 0.45
+	_invuln_timer = maxf(_invuln_timer, 0.55)
+	GameState.spirit = minf(GameState.max_spirit, GameState.spirit + 18.0)
+	GameState.stats_changed.emit()
+	GameState.notice_requested.emit("极限闪避！灵力 +18")
+	callout_triggered.emit(player.global_position + Vector3(0.0, 2.5, 0.0), "极限闪避!", Color("#7efcf0"))
+	_spawn_ring_vfx(Vector3(player.global_position.x, 0.25, player.global_position.z), 0.9, 1.35, Color("#7efcf0"), 0.42, 7.5, 0.25)
+	if DisplayServer.get_name() != "headless":
+		XianxiaAudio.play_perfect_dodge()
+	if orbit_camera != null:
+		orbit_camera.add_shake(0.16, 0.14)
 
 func _spawn_loot_beam(pos: Vector3, rarity: String) -> void:
 	var col: Color = GameState.RARITY_COLORS.get(rarity, Color("#55c69d")) as Color
@@ -585,19 +878,25 @@ func _tick_stage_mechanics(delta: float) -> void:
 				mz["cooldown"] = 2.8
 				GameState.spirit = minf(GameState.max_spirit, GameState.spirit + 28.0)
 				_apply_aoe_damage(m_pos, 12.5, 1.75)
-		var pulse: MeshInstance3D = MeshInstance3D.new()
-		var tm: TorusMesh = TorusMesh.new()
-		tm.inner_radius = 1.8
-		tm.outer_radius = 2.3
-		pulse.mesh = tm
-		pulse.position = Vector3(m_pos.x, 0.25, m_pos.z)
-		pulse.material_override = NprRigFactory.make_toon_mat(accent, 0, 1.0, false, Color.WHITE, 1.0, accent, 1.9)
-		add_child(pulse)
-		_vfx_list.append({"node": pulse, "life": 0.45, "max_life": 0.45, "grow": 7.5, "rise": 0.2})
+		_spawn_ring_vfx(Vector3(m_pos.x, 0.25, m_pos.z), 1.8, 2.3, accent, 0.45, 7.5, 0.2)
 
 	player.cd_reduction_mult = 0.72 if in_cd_zone else 1.0
 
 func _process(delta: float) -> void:
+	if _hitstop_timer > 0.0:
+		var unscaled_dt: float = delta / maxf(Engine.time_scale, 0.001)
+		_hitstop_timer -= unscaled_dt
+		if _hitstop_timer <= 0.0:
+			_hitstop_timer = 0.0
+			Engine.time_scale = 1.0
+
+	if _perfect_dodge_cd > 0.0:
+		_perfect_dodge_cd = maxf(0.0, _perfect_dodge_cd - delta)
+	if _hit_combo_timer > 0.0:
+		_hit_combo_timer = maxf(0.0, _hit_combo_timer - delta)
+		if _hit_combo_timer <= 0.0 and hit_combo > 0:
+			hit_combo = 0
+			combo_changed.emit(0)
 	if _damage_buff_timer > 0.0:
 		_damage_buff_timer = maxf(0.0, _damage_buff_timer - delta)
 		if _damage_buff_timer <= 0.0:
@@ -608,6 +907,14 @@ func _process(delta: float) -> void:
 		_speed_buff_timer = maxf(0.0, _speed_buff_timer - delta)
 	if player != null:
 		player.speed_buff_mult = 1.32 if _speed_buff_timer > 0.0 else 1.0
+
+	# Maintain lock-on reticle
+	if locked_enemy != null:
+		if not is_instance_valid(locked_enemy) or not locked_enemy.alive or player == null or locked_enemy.global_position.distance_to(player.global_position) > 48.0:
+			clear_lock_on()
+		elif _lock_reticle != null and is_instance_valid(_lock_reticle):
+			_lock_reticle.position = Vector3(locked_enemy.global_position.x, 0.25, locked_enemy.global_position.z)
+			_lock_reticle.rotation.y += delta * 2.2
 
 	# Difficulty extraRegen passive HP recovery
 	var extra_regen: float = float(GameState.get_difficulty().get("extraRegen", 0.0))
@@ -637,6 +944,34 @@ func _process(delta: float) -> void:
 		if g > 0.0:
 			node.scale += Vector3(g * delta, 0.0, g * delta)
 
+	# Update boss projectiles
+	for pi: int in range(_boss_projectiles.size() - 1, -1, -1):
+		var bp: Dictionary = _boss_projectiles[pi]
+		var p_life: float = float(bp["life"]) - delta
+		bp["life"] = p_life
+		var p_node: Node3D = bp.get("node") as Node3D
+		if p_life <= 0.0 or p_node == null or not is_instance_valid(p_node):
+			if p_node != null and is_instance_valid(p_node):
+				p_node.queue_free()
+			_boss_projectiles.remove_at(pi)
+			continue
+		var p_dir: Vector3 = bp["dir"] as Vector3
+		p_node.position += p_dir * float(bp["speed"]) * delta
+		p_node.rotation.y += delta * 6.5
+		if player != null and player.global_position.y < 3.2:
+			var hdist: float = Vector2(player.global_position.x - p_node.position.x, player.global_position.z - p_node.position.z).length()
+			if hdist <= 1.65:
+				if player.is_dodge_invuln():
+					_trigger_perfect_dodge()
+					p_node.queue_free()
+					_boss_projectiles.remove_at(pi)
+					continue
+				elif _invuln_timer <= 0.0:
+					_apply_player_damage(int(bp["damage"]))
+					p_node.queue_free()
+					_boss_projectiles.remove_at(pi)
+					continue
+
 	# Update telegraphed boss attacks
 	for ti: int in range(_telegraphs.size() - 1, -1, -1):
 		var tg: Dictionary = _telegraphs[ti]
@@ -648,14 +983,38 @@ func _process(delta: float) -> void:
 			var trad: float = float(tg["radius"])
 			var tdmg: int = int(tg["damage"])
 			var tcol: Color = tg["color"] as Color
+			var pat: String = str(tg.get("pattern", "nova_ring"))
 			if tnode != null and is_instance_valid(tnode):
 				tnode.queue_free()
-			var burst: MeshInstance3D = NprRigFactory.add_cyl(self, trad * 0.25, trad * 0.55, 16.0, tpos + Vector3(0.0, 8.0, 0.0), NprRigFactory.make_toon_mat(tcol, 0, 1.0, false, Color.WHITE, 1.0, tcol, 2.3), 12)
-			_vfx_list.append({"node": burst, "life": 0.36, "max_life": 0.36, "grow": 1.2, "rise": 0.0})
-			if player != null and _invuln_timer <= 0.0:
+			match pat:
+				"nova_ring":
+					_spawn_ring_vfx(Vector3(tpos.x, 0.35, tpos.z), trad * 0.65, trad, tcol, 0.42, 8.5, 0.3)
+					var n_cnt: int = int(tg.get("proj_count", 8))
+					for k: int in range(n_cnt):
+						var ang: float = float(k) * TAU / float(maxi(1, n_cnt))
+						_spawn_boss_projectile(tpos, Vector3(cos(ang), 0.0, sin(ang)), 12.5, int(round(float(tdmg) * 0.72)), tcol, 3.0)
+				"line_barrage":
+					var l_dir: Vector3 = tg.get("dir", Vector3(0.0, 0.0, -1.0)) as Vector3
+					var f_cnt: int = int(tg.get("proj_count", 3))
+					var half_span: float = 0.24 * float(f_cnt - 1) * 0.5
+					for k: int in range(f_cnt):
+						var yaw_off: float = -half_span + (0.24 * float(k) if f_cnt > 1 else 0.0)
+						var p_d: Vector3 = l_dir.rotated(Vector3.UP, yaw_off)
+						_spawn_boss_projectile(tpos, p_d, 15.5, int(round(float(tdmg) * 0.85)), tcol, 2.8)
+				"charge_cleave":
+					_spawn_ring_vfx(Vector3(tpos.x, 0.35, tpos.z), trad * 0.5, trad, Color("#ffd859"), 0.45, 9.5, 0.25)
+					if orbit_camera != null:
+						orbit_camera.add_shake(0.38, 0.32)
+				_:
+					var burst: MeshInstance3D = NprRigFactory.add_cyl(self, trad * 0.25, trad * 0.55, 16.0, tpos + Vector3(0.0, 8.0, 0.0), NprRigFactory.make_toon_mat(tcol, 0, 1.0, false, Color.WHITE, 1.0, tcol, 2.3), 12)
+					_vfx_list.append({"node": burst, "life": 0.36, "max_life": 0.36, "grow": 1.2, "rise": 0.0})
+			if player != null and pat != "line_barrage":
 				var pdist: float = Vector2(player.global_position.x - tpos.x, player.global_position.z - tpos.z).length()
 				if pdist <= trad:
-					_apply_player_damage(tdmg)
+					if player.is_dodge_invuln():
+						_trigger_perfect_dodge()
+					elif _invuln_timer <= 0.0:
+						_apply_player_damage(tdmg)
 			_telegraphs.remove_at(ti)
 
 	# Update loot beams magnet pickup
@@ -685,8 +1044,11 @@ func _process(delta: float) -> void:
 			if not is_instance_valid(e) or not e.alive:
 				continue
 			var dmg: int = e.tick_ai(delta, player.global_position, player.is_flying)
-			if dmg > 0 and _invuln_timer <= 0.0:
-				_apply_player_damage(dmg)
+			if dmg > 0:
+				if player.is_dodge_invuln():
+					_trigger_perfect_dodge()
+				elif _invuln_timer <= 0.0:
+					_apply_player_damage(dmg)
 
 func _apply_player_damage(raw_dmg: int) -> void:
 	if player == null:

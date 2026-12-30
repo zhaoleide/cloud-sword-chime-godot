@@ -134,6 +134,10 @@ var equipped_treasure_id: String = "sword_box"
 var quality_preset: String = "balanced"
 var camera_preset_index: int = 0
 var selected_chapter: int = 1
+var bgm_muted: bool = false
+var sfx_muted: bool = false
+var camera_sensitivity: float = 1.0
+var _item_uid_seq: int = 1
 
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
@@ -160,6 +164,7 @@ func _register_input_actions() -> void:
 	_ensure_key_action("skill_2", [KEY_2])
 	_ensure_key_action("skill_3", [KEY_3])
 	_ensure_key_action("treasure_skill", [KEY_4, KEY_G])
+	_ensure_key_action("lock_on", [KEY_Z])
 	_ensure_key_action("interact", [KEY_F])
 	_ensure_key_action("camera_preset", [KEY_V])
 	_ensure_key_action("toggle_panel", [KEY_TAB])
@@ -231,10 +236,21 @@ func _load_game_data() -> void:
 	if typeof(raw_rars) == TYPE_DICTIONARY:
 		rarities = raw_rars as Dictionary
 
+func _next_item_uid() -> String:
+	_item_uid_seq += 1
+	return "eq_%d_%d" % [_item_uid_seq, _rng.randi_range(1000, 9999)]
+
+func has_save_file(path: String = SAVE_PATH) -> bool:
+	return FileAccess.file_exists(path)
+
 func _init_starter_gear() -> void:
 	if equipped.is_empty():
 		var starter_sword: Dictionary = GEAR_POOL[0].duplicate(true)
+		starter_sword["uid"] = _next_item_uid()
+		starter_sword["locked"] = false
 		var starter_robe: Dictionary = GEAR_POOL[5].duplicate(true)
+		starter_robe["uid"] = _next_item_uid()
+		starter_robe["locked"] = false
 		inventory = [starter_sword, starter_robe]
 		equipped = {
 			"weapon": starter_sword,
@@ -512,27 +528,84 @@ func enhance_slot(slot_key: String) -> Dictionary:
 	quest_updated.emit()
 	return {"ok": true, "slot": slot_key, "level": new_lv}
 
+func get_item_score(item: Dictionary) -> int:
+	return int(item.get("atk", 0)) * 5 + int(item.get("hp", 0)) + int(item.get("def", 0)) * 4
+
+func equip_item_by_uid(uid: String) -> bool:
+	if uid.is_empty():
+		return false
+	for item: Dictionary in inventory:
+		if str(item.get("uid", "")) == uid:
+			var slot: String = str(item.get("slot", ""))
+			if slot.is_empty():
+				return false
+			if equipped.has(slot) and typeof(equipped[slot]) == TYPE_DICTIONARY:
+				var prev: Dictionary = equipped[slot] as Dictionary
+				var prev_uid: String = str(prev.get("uid", ""))
+				if not prev_uid.is_empty():
+					var found_prev: bool = false
+					for inv_it: Dictionary in inventory:
+						if str(inv_it.get("uid", "")) == prev_uid:
+							found_prev = true
+							break
+					if not found_prev:
+						inventory.append(prev)
+			equipped[slot] = item
+			recalculate_stats(false)
+			var r_lbl: String = str(RARITY_LABELS.get(str(item.get("rarity", "common")), "凡品"))
+			notice_requested.emit("已装备 [%s] %s · 战力 %d" % [r_lbl, str(item.get("name", "")), get_combat_power()])
+			return true
+	return false
+
+func toggle_item_lock(uid: String) -> bool:
+	if uid.is_empty():
+		return false
+	var new_locked: bool = false
+	var changed: bool = false
+	for item: Dictionary in inventory:
+		if str(item.get("uid", "")) == uid:
+			new_locked = not bool(item.get("locked", false))
+			item["locked"] = new_locked
+			changed = true
+			break
+	for k: Variant in equipped.keys():
+		var eq_it: Variant = equipped[k]
+		if typeof(eq_it) == TYPE_DICTIONARY and str((eq_it as Dictionary).get("uid", "")) == uid:
+			(eq_it as Dictionary)["locked"] = new_locked
+			changed = true
+	if changed:
+		stats_changed.emit()
+	return new_locked
+
 func salvage_unused_gear() -> Dictionary:
 	var kept: Array[Dictionary] = []
 	var salvaged_count: int = 0
 	var stones_gained: int = 0
 	var iron_gained: int = 0
+	var eq_uids: Dictionary = {}
 	var eq_names: Dictionary = {}
 	for k: Variant in equipped.keys():
 		var eq_it: Variant = equipped[k]
 		if typeof(eq_it) == TYPE_DICTIONARY:
-			var nm: String = str((eq_it as Dictionary).get("name", ""))
-			eq_names[str(k) + "|" + nm] = eq_it
+			var ed: Dictionary = eq_it as Dictionary
+			var euid: String = str(ed.get("uid", ""))
+			if not euid.is_empty():
+				eq_uids[euid] = true
+			var nm: String = str(ed.get("name", ""))
+			eq_names[str(k) + "|" + nm] = ed
 	for item: Dictionary in inventory:
 		var slot: String = str(item.get("slot", ""))
 		var nm: String = str(item.get("name", ""))
+		var uid: String = str(item.get("uid", ""))
 		var is_eq: bool = false
-		if equipped.has(slot) and typeof(equipped[slot]) == TYPE_DICTIONARY:
+		if not uid.is_empty() and eq_uids.has(uid):
+			is_eq = true
+		elif equipped.has(slot) and typeof(equipped[slot]) == TYPE_DICTIONARY:
 			var eq_d: Dictionary = equipped[slot] as Dictionary
 			if eq_d == item or (str(eq_d.get("name", "")) == nm and int(eq_d.get("atk", 0)) == int(item.get("atk", 0)) and int(eq_d.get("hp", 0)) == int(item.get("hp", 0)) and eq_names.has(slot + "|" + nm)):
 				is_eq = true
 				eq_names.erase(slot + "|" + nm)
-		if is_eq:
+		if is_eq or bool(item.get("locked", false)):
 			kept.append(item)
 		else:
 			var rar: String = str(item.get("rarity", "common"))
@@ -544,7 +617,7 @@ func salvage_unused_gear() -> Dictionary:
 	spirit_stones += stones_gained
 	iron += iron_gained
 	if salvaged_count > 0:
-		notice_requested.emit("熔炼 %d 件冗余法器！获灵石 +%d、玄铁 +%d" % [salvaged_count, stones_gained, iron_gained])
+		notice_requested.emit("熔炼 %d 件未锁冗余法器！获灵石 +%d、玄铁 +%d" % [salvaged_count, stones_gained, iron_gained])
 		stats_changed.emit()
 	return {"count": salvaged_count, "stones": stones_gained, "iron": iron_gained}
 
@@ -732,6 +805,8 @@ func roll_scaled_equipment(rec_level: int, min_rarity: String = "", guaranteed_h
 			hp_val = int(round(36.0 * scale_f))
 			def_val = int(round(4.5 * scale_f))
 	return {
+		"uid": _next_item_uid(),
+		"locked": false,
 		"name": item_name,
 		"slot": slot,
 		"rarity": rar_id,
@@ -1070,6 +1145,9 @@ func get_save_dict() -> Dictionary:
 		"equipped": equipped,
 		"quality_preset": quality_preset,
 		"camera_preset_index": camera_preset_index,
+		"bgm_muted": bgm_muted,
+		"sfx_muted": sfx_muted,
+		"camera_sensitivity": camera_sensitivity,
 	}
 
 func save_game(path: String = SAVE_PATH) -> bool:
@@ -1146,12 +1224,29 @@ func load_game(path: String = SAVE_PATH) -> bool:
 		inventory.clear()
 		for it: Variant in (raw_inv as Array):
 			if typeof(it) == TYPE_DICTIONARY:
-				inventory.append(it as Dictionary)
+				var it_d: Dictionary = it as Dictionary
+				if not it_d.has("uid") or str(it_d.get("uid", "")).is_empty():
+					it_d["uid"] = _next_item_uid()
+				if not it_d.has("locked"):
+					it_d["locked"] = false
+				inventory.append(it_d)
 	var raw_eq: Variant = d.get("equipped", {})
 	if typeof(raw_eq) == TYPE_DICTIONARY and not (raw_eq as Dictionary).is_empty():
 		equipped = raw_eq as Dictionary
+		for eq_slot: Variant in equipped.keys():
+			if typeof(equipped[eq_slot]) == TYPE_DICTIONARY:
+				var eq_d: Dictionary = equipped[eq_slot] as Dictionary
+				if not eq_d.has("uid") or str(eq_d.get("uid", "")).is_empty():
+					eq_d["uid"] = _next_item_uid()
+				if not eq_d.has("locked"):
+					eq_d["locked"] = false
 	quality_preset = str(d.get("quality_preset", "balanced"))
 	camera_preset_index = clampi(int(d.get("camera_preset_index", 0)), 0, CAMERA_PRESETS.size() - 1)
+	bgm_muted = bool(d.get("bgm_muted", false))
+	sfx_muted = bool(d.get("sfx_muted", false))
+	camera_sensitivity = clampf(float(d.get("camera_sensitivity", 1.0)), 0.4, 2.0)
+	XianxiaAudio.set_bgm_muted(bgm_muted)
+	XianxiaAudio.set_sfx_muted(sfx_muted)
 	recalculate_stats(true)
 	quest_updated.emit()
 	treasure_changed.emit(equipped_treasure_id)

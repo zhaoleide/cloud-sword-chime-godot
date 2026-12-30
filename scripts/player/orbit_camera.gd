@@ -1,6 +1,8 @@
 class_name OrbitCamera
 extends Node3D
 
+signal lock_on_requested
+
 @export var target_path: NodePath
 
 var yaw: float = 0.0
@@ -12,6 +14,8 @@ var height_offset: float = 2.15
 var shake_timer: float = 0.0
 var shake_amp: float = 0.0
 var input_blocked: bool = false
+var lock_target: Node3D = null
+var sensitivity_mult: float = 1.0
 
 var _target: Node3D = null
 var _spring: SpringArm3D = null
@@ -92,21 +96,32 @@ func _unhandled_input(event: InputEvent) -> void:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			_orbit_dragging = mb.pressed
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_MIDDLE:
+			lock_on_requested.emit()
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 			target_distance = clampf(target_distance - 1.0, 4.5, 24.0)
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			target_distance = clampf(target_distance + 1.0, 4.5, 24.0)
 	elif event is InputEventMouseMotion and _orbit_dragging:
 		var mm: InputEventMouseMotion = event as InputEventMouseMotion
-		yaw -= mm.relative.x * 0.0065
-		target_pitch = clampf(target_pitch - mm.relative.y * 0.0055, -1.18, -0.06)
+		var s: float = clampf(sensitivity_mult, 0.35, 2.5)
+		yaw -= mm.relative.x * 0.0065 * s
+		target_pitch = clampf(target_pitch - mm.relative.y * 0.0055 * s, -1.18, -0.06)
 
 func _process(delta: float) -> void:
 	if not input_blocked:
+		var s: float = clampf(sensitivity_mult, 0.35, 2.5)
 		if Input.is_action_pressed("orbit_left"):
-			yaw += delta * 1.85
+			yaw += delta * 1.85 * s
 		if Input.is_action_pressed("orbit_right"):
-			yaw -= delta * 1.85
+			yaw -= delta * 1.85 * s
+
+	if lock_target != null and is_instance_valid(lock_target) and not _orbit_dragging and _target != null:
+		var to_t: Vector3 = lock_target.global_position - _target.global_position
+		to_t.y = 0.0
+		if to_t.length_squared() > 0.36:
+			var desired_yaw: float = atan2(-to_t.x, -to_t.z)
+			yaw = lerp_angle(yaw, desired_yaw, 1.0 - exp(-5.5 * delta))
 
 	var follow: float = 1.0 - exp(-10.0 * delta)
 	pitch = lerpf(pitch, target_pitch, follow)

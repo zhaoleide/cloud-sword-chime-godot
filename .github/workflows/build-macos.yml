@@ -62,6 +62,7 @@ jobs:
           "$GODOT_BIN" --headless --path . --script res://tests/headless_verify.gd
           "$GODOT_BIN" --headless --path . --script res://tests/chapters_verify.gd
           "$GODOT_BIN" --headless --path . --script res://tests/models_verify.gd
+          "$GODOT_BIN" --headless --path . --script res://tests/combat_ux_verify.gd
 
       - name: Export macOS Universal .app
         run: |

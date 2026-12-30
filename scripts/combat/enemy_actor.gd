@@ -4,6 +4,7 @@ extends Node3D
 signal died(enemy: EnemyActor)
 signal telegraph_attack_requested(boss: EnemyActor, pattern: String, target_pos: Vector3, radius: float, damage: int, color: Color)
 signal phase_changed(boss: EnemyActor, new_phase: int)
+signal poise_changed(boss: EnemyActor, cur_poise: int, max_poise: int, staggered: bool)
 
 var kind: String = "ink_wraith"
 var display_name: String = "浊墨幽魂"
@@ -21,6 +22,11 @@ var alive: bool = true
 
 var boss_phase: int = 1
 var special_cd: float = 3.6
+var max_poise: int = 0
+var poise: int = 0
+var stagger_timer: float = 0.0
+var _charge_vel: Vector3 = Vector3.ZERO
+var _charge_timer: float = 0.0
 var slow_timer: float = 0.0
 var slow_factor: float = 1.0
 var accent_color: Color = Color("#ff5b42")
@@ -47,6 +53,9 @@ func setup(enemy_kind: String, spawn_pos: Vector3, level_scale: float = 1.0) -> 
 	position = spawn_pos
 	home_pos = spawn_pos
 	boss_phase = 1
+	stagger_timer = 0.0
+	_charge_timer = 0.0
+	_charge_vel = Vector3.ZERO
 	slow_timer = 0.0
 	slow_factor = 1.0
 	special_cd = 3.6
@@ -123,6 +132,12 @@ func setup(enemy_kind: String, spawn_pos: Vector3, level_scale: float = 1.0) -> 
 				move_speed = 3.1 * diff_spd
 				_base_scale = 1.0
 	hp = max_hp
+	if is_boss:
+		max_poise = maxi(120, int(round(float(max_hp) * 0.22)))
+		poise = max_poise
+	else:
+		max_poise = 0
+		poise = 0
 
 	var custom: Node3D = AssetSlots.try_load_slot("enemies/" + kind, target_h)
 	_visual_arms.clear()
@@ -155,6 +170,16 @@ func setup(enemy_kind: String, spawn_pos: Vector3, level_scale: float = 1.0) -> 
 		_boss_ring.material_override = NprRigFactory.make_toon_mat(accent_color, 0, 1.0, false, accent_color.lightened(0.35), 1.0, accent_color, 1.7)
 		add_child(_boss_ring)
 
+func is_staggered() -> bool:
+	return stagger_timer > 0.0
+
+func start_charge_dash(dir: Vector3, speed: float, dur: float) -> void:
+	var hdir: Vector3 = Vector3(dir.x, 0.0, dir.z)
+	if hdir.length_squared() < 0.001:
+		return
+	_charge_vel = hdir.normalized() * speed
+	_charge_timer = dur
+
 func apply_slow(duration: float, factor: float = 0.45) -> void:
 	slow_timer = maxf(slow_timer, duration)
 	slow_factor = minf(slow_factor, clampf(factor, 0.0, 1.0))
@@ -168,10 +193,12 @@ func apply_pull(toward_pos: Vector3, strength: float) -> void:
 		var mult: float = 0.35 if is_boss else 1.0
 		knockback_vel += dir.normalized() * strength * mult
 
-func take_damage(amount: int, from_pos: Vector3) -> int:
+func take_damage(amount: int, from_pos: Vector3, poise_dmg: int = 0) -> int:
 	if not alive:
 		return 0
 	var dmg: int = maxi(1, amount)
+	if is_boss and stagger_timer > 0.0:
+		dmg = maxi(1, int(round(float(dmg) * 1.35)))
 	hp = maxi(0, hp - dmg)
 	flash_timer = 0.14
 	var away: Vector3 = position - from_pos
@@ -182,6 +209,15 @@ func take_damage(amount: int, from_pos: Vector3) -> int:
 		var ratio: float = float(hp) / float(maxi(1, max_hp))
 		_hp_bar_fill.scale.x = maxf(0.01, ratio)
 		_hp_bar_fill.position.x = -(1.0 - ratio) * 0.67
+	if is_boss and poise_dmg > 0 and stagger_timer <= 0.0 and hp > 0 and max_poise > 0:
+		poise = maxi(0, poise - poise_dmg)
+		if poise <= 0:
+			stagger_timer = 3.5
+			_charge_timer = 0.0
+			poise_changed.emit(self, 0, max_poise, true)
+			GameState.notice_requested.emit("破防！「%s」陷入僵直，受创 +35%%！" % display_name)
+		else:
+			poise_changed.emit(self, poise, max_poise, false)
 	if is_boss and boss_phase == 1 and hp > 0 and float(hp) <= float(max_hp) * 0.5:
 		boss_phase = 2
 		move_speed *= 1.18
@@ -213,15 +249,34 @@ func tick_ai(delta: float, player_pos: Vector3, player_flying: bool) -> int:
 			_visual.scale = Vector3.ONE * (base_s * (1.08 if is_boss else 1.10))
 		else:
 			_visual.scale = Vector3.ONE * base_s
+		if stagger_timer > 0.0:
+			_visual.rotation.z = sin(_time * 18.0) * 0.08
+		else:
+			_visual.rotation.z = 0.0
 	if _visual_halo != null:
-		_visual_halo.rotation.z += delta * ((1.8 if boss_phase == 2 else 0.85) if is_boss else 1.15)
+		_visual_halo.rotation.z += delta * ((0.25 if stagger_timer > 0.0 else (1.8 if boss_phase == 2 else 0.85)) if is_boss else 1.15)
 	for ai: int in range(_visual_arms.size()):
 		var arm: Node3D = _visual_arms[ai]
 		if arm != null:
 			var sgn: float = -1.0 if (ai % 2 == 0) else 1.0
 			arm.rotation.x = sin(_time * 2.4 + float(ai) * 1.1) * 0.16 * sgn
 	if _boss_ring != null:
-		_boss_ring.rotation.y += delta * (2.4 if boss_phase == 2 else 1.4)
+		_boss_ring.rotation.y += delta * (0.4 if stagger_timer > 0.0 else (2.4 if boss_phase == 2 else 1.4))
+
+	if _charge_timer > 0.0:
+		_charge_timer = maxf(0.0, _charge_timer - delta)
+		position += _charge_vel * delta
+		position.x = clampf(position.x, -arena_x_limit, arena_x_limit)
+		position.z = clampf(position.z, arena_z_min, arena_z_max)
+		return 0
+
+	if stagger_timer > 0.0:
+		stagger_timer -= delta
+		if stagger_timer <= 0.0:
+			stagger_timer = 0.0
+			poise = max_poise
+			poise_changed.emit(self, poise, max_poise, false)
+		return 0
 
 	if knockback_vel.length_squared() > 0.05:
 		position += knockback_vel * delta

@@ -5,6 +5,7 @@ signal attack_triggered(combo_step: int, origin: Vector3, forward_dir: Vector3)
 signal skill_triggered(skill_idx: int, origin: Vector3, forward_dir: Vector3)
 signal treasure_triggered(origin: Vector3, forward_dir: Vector3)
 signal flight_changed(is_flying: bool)
+signal dodged(origin: Vector3, dir: Vector3)
 
 const MOVE_SPEED: float = 9.2
 const FLIGHT_SPEED: float = 21.0
@@ -13,6 +14,7 @@ const GRAVITY: float = 22.0
 
 var orbit_camera: OrbitCamera = null
 var bounds_provider: Node3D = null
+var lock_target: Node3D = null
 var is_flying: bool = false
 var input_blocked: bool = false
 var combo_step: int = 0
@@ -24,6 +26,7 @@ var _combo_reset_timer: float = 0.0
 var _attack_cd: float = 0.0
 var _dodge_cd: float = 0.0
 var _dodge_timer: float = 0.0
+var _dodge_invuln_timer: float = 0.0
 var _dodge_dir: Vector3 = Vector3.ZERO
 var _jumps_left: int = 2
 var _walk_time: float = 0.0
@@ -180,6 +183,43 @@ func get_treasure_cooldown() -> float:
 func reset_dodge_cd() -> void:
 	_dodge_cd = 0.0
 
+func is_dodge_invuln() -> bool:
+	return _dodge_invuln_timer > 0.0
+
+func get_dodge_cooldown() -> float:
+	return maxf(0.0, _dodge_cd)
+
+func trigger_dodge(custom_dir: Vector3 = Vector3.ZERO) -> bool:
+	if _dodge_cd > 0.0:
+		return false
+	_dodge_cd = 1.05
+	_dodge_timer = 0.20
+	_dodge_invuln_timer = 0.36
+	var d: Vector3 = Vector3(custom_dir.x, 0.0, custom_dir.z)
+	if d.length_squared() < 0.01:
+		d = get_forward_dir()
+		d.y = 0.0
+	if d.length_squared() < 0.001:
+		d = Vector3(0.0, 0.0, -1.0)
+	_dodge_dir = d.normalized()
+	if _visual_root != null:
+		_visual_root.rotation.y = atan2(-_dodge_dir.x, -_dodge_dir.z)
+	dodged.emit(global_position + Vector3(0.0, 0.9, 0.0), _dodge_dir)
+	if DisplayServer.get_name() != "headless":
+		XianxiaAudio.play_dodge()
+	return true
+
+func _resolve_attack_forward() -> Vector3:
+	if lock_target != null and is_instance_valid(lock_target):
+		var delta: Vector3 = lock_target.global_position - global_position
+		delta.y = 0.0
+		if delta.length_squared() > 0.04:
+			var aim_dir: Vector3 = delta.normalized()
+			if _visual_root != null:
+				_visual_root.rotation.y = atan2(-aim_dir.x, -aim_dir.z)
+			return aim_dir
+	return get_forward_dir()
+
 func set_sword_flight(enable: bool) -> void:
 	if is_flying == enable:
 		return
@@ -204,7 +244,7 @@ func trigger_combo_attack() -> bool:
 	_slash_anim = 0.24
 	combo_step = (combo_step + 1) % 3
 	_combo_reset_timer = 1.25
-	attack_triggered.emit(combo_step, global_position + Vector3(0.0, 1.1, 0.0), get_forward_dir())
+	attack_triggered.emit(combo_step, global_position + Vector3(0.0, 1.1, 0.0), _resolve_attack_forward())
 	if DisplayServer.get_name() != "headless":
 		XianxiaAudio.play_slash(combo_step)
 	return true
@@ -223,7 +263,7 @@ func trigger_skill(skill_idx: int) -> bool:
 	var cd_mult: float = clampf((1.0 - GameState.get_treasure_cd_cut()) * cd_reduction_mult, 0.45, 1.0)
 	_skill_cds[arr_i] = cds[arr_i] * cd_mult
 	_slash_anim = 0.34
-	skill_triggered.emit(skill_idx, global_position + Vector3(0.0, 1.1, 0.0), get_forward_dir())
+	skill_triggered.emit(skill_idx, global_position + Vector3(0.0, 1.1, 0.0), _resolve_attack_forward())
 	return true
 
 func trigger_treasure_skill() -> bool:
@@ -234,13 +274,14 @@ func trigger_treasure_skill() -> bool:
 	var cd_mult: float = clampf((1.0 - GameState.get_treasure_cd_cut()) * cd_reduction_mult, 0.45, 1.0)
 	_treasure_cd = base_cd * cd_mult
 	_slash_anim = 0.38
-	treasure_triggered.emit(global_position + Vector3(0.0, 1.1, 0.0), get_forward_dir())
+	treasure_triggered.emit(global_position + Vector3(0.0, 1.1, 0.0), _resolve_attack_forward())
 	return true
 
 func _physics_process(delta: float) -> void:
 	GameState.regen_spirit(delta)
 	_attack_cd = maxf(0.0, _attack_cd - delta)
 	_dodge_cd = maxf(0.0, _dodge_cd - delta)
+	_dodge_invuln_timer = maxf(0.0, _dodge_invuln_timer - delta)
 	_combo_reset_timer = maxf(0.0, _combo_reset_timer - delta)
 	_slash_anim = maxf(0.0, _slash_anim - delta)
 	_treasure_cd = maxf(0.0, _treasure_cd - delta)
@@ -264,12 +305,8 @@ func _physics_process(delta: float) -> void:
 			trigger_skill(3)
 		if Input.is_action_just_pressed("treasure_skill"):
 			trigger_treasure_skill()
-		if Input.is_action_just_pressed("dodge") and _dodge_cd <= 0.0:
-			_dodge_cd = 1.05
-			_dodge_timer = 0.19
-			_dodge_dir = _compute_world_move(move_input)
-			if _dodge_dir.length_squared() < 0.01:
-				_dodge_dir = get_forward_dir()
+		if Input.is_action_just_pressed("dodge"):
+			trigger_dodge(_compute_world_move(move_input))
 
 	var world_dir: Vector3 = _compute_world_move(move_input)
 	var base_spd: float = FLIGHT_SPEED if is_flying else MOVE_SPEED
